@@ -1,8 +1,19 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
-import { Alert, Button, Container } from 'react-bootstrap';
+import {
+  Alert,
+  Button,
+  Col,
+  Container,
+  Form,
+  Nav,
+  Row,
+  Tab,
+} from 'react-bootstrap';
+import Select from 'react-select';
 import { useDispatch, useSelector } from 'react-redux';
 import { useRecoilValue } from 'recoil';
 import { actions } from '@/services/store/visualization';
+import { useExposureOptionsQuery } from '@/services/store/rootApi';
 import Loader from '@/components/controls/loader/loader';
 import ErrorBoundary from '@/components/controls/errorBoundary/error-boundary';
 import D3TreeLeaf from './treeLeafPlot';
@@ -16,30 +27,196 @@ import {
   MATRIX,
 } from './treeLeaf.state';
 
-const plotId = 'treeLeafPlot';
 // the server lays out the tree with radius plotSize / 2 (TREE_LEAF_RADIUS)
 const plotSize = 2000;
+const DEFAULT_STUDY = 'PCAWG';
+const DEFAULT_STRATEGY = 'WGS';
 
 export default function TreeAndLeaf({ state = {}, ...props }) {
   const publicForm = useSelector((store) => store.visualization.publicForm);
   const isUser = state.source === 'user';
 
-  const resetKey = isUser
-    ? `user:${state.id ?? ''}`
-    : `public:${publicForm?.study?.value ?? ''}:${
-        publicForm?.cancer?.value ?? ''
-      }`;
+  if (isUser) {
+    return <TreeLeafTabs key={`user:${state.id ?? ''}`} state={state} />;
+  }
+
+  const resetKey = `public:${publicForm?.study?.value ?? ''}:${
+    publicForm?.cancer?.value ?? ''
+  }`;
 
   return (
-    <TreeLeafView key={resetKey} state={state} isUser={isUser} {...props} />
+    <TreeLeafView
+      key={resetKey}
+      state={state}
+      isUser={false}
+      publicSelection={publicForm}
+      plotId="treeLeafPlot"
+      {...props}
+    />
   );
 }
 
-function TreeLeafView({ state, isUser, ...props }) {
+function TreeLeafTabs({ state }) {
+  const [display, setDisplay] = useState('user');
+
+  return (
+    <Tab.Container
+      transition={false}
+      activeKey={display}
+      onSelect={(tab) => setDisplay(tab)}
+    >
+      <Nav variant="tabs">
+        <Nav.Item>
+          <Nav.Link
+            eventKey="user"
+            as="button"
+            className="outline-none visualization"
+          >
+            <strong>User</strong>
+          </Nav.Link>
+        </Nav.Item>
+        <Nav.Item>
+          <Nav.Link
+            eventKey="public"
+            as="button"
+            className="outline-none visualization"
+          >
+            <strong>Public</strong>
+          </Nav.Link>
+        </Nav.Item>
+      </Nav>
+      <Tab.Content className="bg-white tab-pane-bordered rounded-0 d-block">
+        <Tab.Pane eventKey="user" className="border-0">
+          <TreeLeafView
+            state={state}
+            isUser
+            plotId="treeLeafPlot"
+            allowSelect
+          />
+        </Tab.Pane>
+        <Tab.Pane eventKey="public" className="border-0" mountOnEnter>
+          <TreeLeafPublicCompare state={state} />
+        </Tab.Pane>
+      </Tab.Content>
+    </Tab.Container>
+  );
+}
+
+function uniqueOptions(values) {
+  return [...new Set(values)]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((value) => ({ label: value, value }));
+}
+
+function TreeLeafPublicCompare({ state }) {
+  const { data, error, isLoading } = useExposureOptionsQuery({});
+  const [selection, setSelection] = useState({ study: null, strategy: null });
+
+  const sbs96Options = useMemo(
+    () =>
+      (data || []).filter((e) =>
+        e.signatureSetName?.endsWith(`${PROFILE}${MATRIX}`)
+      ),
+    [data]
+  );
+  const studyOptions = useMemo(
+    () => uniqueOptions(sbs96Options.map((e) => e.study)),
+    [sbs96Options]
+  );
+  const study =
+    selection.study ??
+    studyOptions.find((e) => e.value === DEFAULT_STUDY) ??
+    studyOptions[0];
+
+  const strategyOptions = useMemo(
+    () =>
+      uniqueOptions(
+        sbs96Options
+          .filter((e) => e.study === study?.value)
+          .map((e) => e.strategy)
+      ),
+    [sbs96Options, study]
+  );
+  const preferredStrategy = selection.strategy?.value ?? DEFAULT_STRATEGY;
+  const strategy =
+    strategyOptions.find((e) => e.value === preferredStrategy) ??
+    strategyOptions[0];
+
+  const cancers = useMemo(
+    () =>
+      uniqueOptions(
+        sbs96Options
+          .filter(
+            (e) => e.study === study?.value && e.strategy === strategy?.value
+          )
+          .map((e) => e.cancer)
+      ),
+    [sbs96Options, study, strategy]
+  );
+
+  if (isLoading) return <Loader message="Loading Public Data Options" />;
+  if (error || !studyOptions.length) {
+    return (
+      <Alert variant="warning" className="m-3">
+        Public SBS96 signature activity data is unavailable.
+      </Alert>
+    );
+  }
+
+  return (
+    <>
+      <Form className="p-3">
+        <Row>
+          <Col md="auto">
+            <Form.Group controlId="treeLeafPublicStudy">
+              <Form.Label>Study</Form.Label>
+              <Select
+                inputId="treeLeafPublicStudy"
+                value={study}
+                options={studyOptions}
+                onChange={(e) => setSelection((prev) => ({ ...prev, study: e }))}
+                aria-label="Public Study Selector"
+              />
+            </Form.Group>
+          </Col>
+          <Col md="auto">
+            <Form.Group controlId="treeLeafPublicStrategy">
+              <Form.Label>Experimental Strategy</Form.Label>
+              <Select
+                inputId="treeLeafPublicStrategy"
+                value={strategy}
+                options={strategyOptions}
+                onChange={(e) =>
+                  setSelection((prev) => ({ ...prev, strategy: e }))
+                }
+                aria-label="Public Experimental Strategy Selector"
+              />
+            </Form.Group>
+          </Col>
+        </Row>
+      </Form>
+      <TreeLeafView
+        key={`compare:${study?.value}:${strategy?.value}`}
+        state={state}
+        isUser={false}
+        publicSelection={{ study, strategy, cancers }}
+        plotId="treeLeafPlotPublic"
+      />
+    </>
+  );
+}
+
+function TreeLeafView({
+  state,
+  isUser,
+  publicSelection,
+  plotId,
+  allowSelect = false,
+  ...props
+}) {
   const dispatch = useDispatch();
-  const publicForm = useSelector((store) => store.visualization.publicForm);
   const [form, setForm] = useState(() =>
-    getInitialFormState({ isUser, publicForm })
+    getInitialFormState({ isUser, publicSelection })
   );
 
   const mergeForm = useCallback(
@@ -49,7 +226,7 @@ function TreeLeafView({ state, isUser, ...props }) {
 
   function handleExport() {
     const plotSelector = `#${plotId}`;
-    const studyLabel = isUser ? 'User Data' : publicForm?.study?.label;
+    const studyLabel = isUser ? 'User Data' : publicSelection?.study?.label;
     const fileName = `treeLeafPlot ${studyLabel} ${form.color.label}.svg`;
     exportSvg(plotSelector, fileName);
   }
@@ -92,10 +269,12 @@ function TreeLeafView({ state, isUser, ...props }) {
           <TreeLeafContent
             state={state}
             isUser={isUser}
+            publicSelection={publicSelection}
+            plotId={plotId}
             form={form}
             onChange={mergeForm}
             onExport={handleExport}
-            onSelect={handleSelect}
+            onSelect={allowSelect ? handleSelect : undefined}
           />
         </Suspense>
       </ErrorBoundary>
@@ -106,15 +285,16 @@ function TreeLeafView({ state, isUser, ...props }) {
 function TreeLeafContent({
   state,
   isUser,
+  publicSelection,
+  plotId,
   form,
   onChange,
   onExport,
   onSelect,
 }) {
-  const publicForm = useSelector((store) => store.visualization.publicForm);
   const { id: sessionId } = state;
-  const study = publicForm?.study?.value ?? 'PCAWG';
-  const strategy = publicForm?.strategy?.value ?? 'WGS';
+  const study = publicSelection?.study?.value ?? DEFAULT_STUDY;
+  const strategy = publicSelection?.strategy?.value ?? DEFAULT_STRATEGY;
 
   const params = isUser
     ? { userId: sessionId, source: 'user', profile: PROFILE, matrix: MATRIX }
@@ -154,7 +334,7 @@ function TreeLeafContent({
   const plotTitle = getPlotTitle({
     isUser,
     form,
-    studyLabel: publicForm?.study?.label,
+    studyLabel: publicSelection?.study?.label,
     signatureSetName: parameters?.signatureSetName,
   });
 
@@ -166,6 +346,7 @@ function TreeLeafContent({
           form={form}
           onChange={onChange}
           attributes={attributes}
+          cancers={publicSelection?.cancers}
         />
         <Button variant="link" onClick={onExport}>
           Export Plot

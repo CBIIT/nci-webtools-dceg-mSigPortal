@@ -111,7 +111,7 @@ function createForceDirectedTree(
   // add zoom reset control
   const zoomReset = container
     .append('button')
-    .attr('id', 'treeleaf-zoom-reset')
+    .attr('id', `${id}-zoom-reset`)
     .attr('class', 'btn btn-outline-secondary btn-sm')
     .attr('style', 'position: absolute; top: 10px; left: 10px;')
     .text('Reset Zoom')
@@ -122,12 +122,12 @@ function createForceDirectedTree(
   // add tree container
   const treeZoomContainer = svg
     .append('g')
-    .attr('id', 'treeleaf-zoom-container');
+    .attr('id', `${id}-zoom-container`);
 
   // Center the bounding box at the viewBox origin, then scale to fill.
   const treeGroup = treeZoomContainer
     .append('g')
-    .attr('id', 'treeleaf-tree')
+    .attr('id', `${id}-tree`)
     .attr(
       'transform',
       `translate(${-cx * treeScale}, ${-cy * treeScale}) scale(${treeScale})`
@@ -136,7 +136,7 @@ function createForceDirectedTree(
   // add lines
   const link = treeGroup
     .append('g')
-    .attr('id', 'treeleaf-links')
+    .attr('id', `${id}-links`)
     .attr('fill', 'none')
     .attr('stroke', stroke)
     .attr('stroke-opacity', strokeOpacity)
@@ -154,7 +154,7 @@ function createForceDirectedTree(
   // one listener per event on the group instead of per circle
   const nodeGroup = treeGroup
     .append('g')
-    .attr('id', 'treeleaf-nodes')
+    .attr('id', `${id}-nodes`)
     .attr('fill', '#fff')
     .attr('stroke', '#000')
     .attr('stroke-width', 1.5)
@@ -217,7 +217,7 @@ function createForceDirectedTree(
   const overlay = getOverlayLayout(width, height);
   const titleText = svg
     .append('g')
-    .attr('id', 'treeleaf-title')
+    .attr('id', `${id}-title`)
     .attr('transform', `translate(0, ${overlay.titleY})`)
     .append('text')
     .attr('x', 0)
@@ -241,9 +241,10 @@ function createForceDirectedTree(
 
     titleText.text(plotTitle);
 
-    svg.selectAll('#treeleaf-legend, defs').remove();
+    svg.selectAll(`#${id}-legend, defs`).remove();
     const legendParams = {
       svg,
+      idPrefix: id,
       color: colorFill,
       title: form.color.label,
       x: overlay.legendX,
@@ -259,6 +260,7 @@ function createForceDirectedTree(
 
 function continuousLegend({
   svg,
+  idPrefix,
   color,
   title = '',
   x = 10,
@@ -270,7 +272,7 @@ function continuousLegend({
   const defs = svg.append('defs');
   const linearGradient = defs
     .append('linearGradient')
-    .attr('id', 'linear-gradient')
+    .attr('id', `${idPrefix}-linear-gradient`)
     .attr('gradientTransform', 'rotate(90)');
   linearGradient
     .selectAll('stop')
@@ -291,7 +293,7 @@ function continuousLegend({
   // add legend rect
   const group = svg
     .append('g')
-    .attr('id', 'treeleaf-legend')
+    .attr('id', `${idPrefix}-legend`)
     .attr('transform', `translate(${x}, ${y})`);
 
   const legendBar = group.append('g').attr('transform', `translate(0, 15)`);
@@ -300,7 +302,7 @@ function continuousLegend({
     .append('rect')
     .attr('width', width)
     .attr('height', height)
-    .style('fill', 'url(#linear-gradient)');
+    .style('fill', `url(#${idPrefix}-linear-gradient)`);
 
   // add legend axis labels
   const axisScale = d3.scaleLinear().domain(color.domain()).range([height, 0]);
@@ -324,6 +326,7 @@ function continuousLegend({
 
 function categoricalLegend({
   svg,
+  idPrefix,
   color,
   title,
   x = 10,
@@ -335,7 +338,7 @@ function categoricalLegend({
   // add legend group
   const group = svg
     .append('g')
-    .attr('id', 'treeleaf-legend')
+    .attr('id', `${idPrefix}-legend`)
     .attr('transform', `translate(${x}, ${y})`);
 
   // add legend bar

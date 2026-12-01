@@ -672,7 +672,6 @@ async function getUserTreeLeafData(req, res, next) {
         error: results.output.error || results.output.uncaughtError,
       });
       results.output.params = { userId, profile, matrix };
-      res.locals.skipCache = true;
       return res.json({ output: results.output });
     }
 
@@ -705,11 +704,12 @@ async function getUserTreeLeafData(req, res, next) {
   }
 }
 
-async function getTreeLeafData(req, res, next) {
+// user results are not cached
+function routeUserTreeLeaf(req, res, next) {
   if (req.body.userId || req.body.source === 'user') {
     return getUserTreeLeafData(req, res, next);
   }
-  return getPublicTreeLeafData(req, res, next);
+  next();
 }
 
 const router = Router();
@@ -721,10 +721,11 @@ router.post('/visualization/downloadPublic', visualizationDownloadPublic);
 router.post('/downloadWorkspace', downloadWorkspace);
 router.post(
   '/treeLeaf',
+  routeUserTreeLeaf,
   createCacheMiddleware((req) =>
     [
       'treeLeaf',
-      req.body.userId || req.body.study,
+      req.body.study,
       req.body.strategy,
       req.body.cancer,
       req.body.signatureSetName,
@@ -732,7 +733,7 @@ router.post(
       req.body.matrix,
     ].join(':')
   ),
-  getTreeLeafData
+  getPublicTreeLeafData
 );
 
 export {

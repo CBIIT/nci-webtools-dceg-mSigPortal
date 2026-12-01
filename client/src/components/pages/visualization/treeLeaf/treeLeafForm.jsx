@@ -1,12 +1,16 @@
-import { useSelector } from 'react-redux';
 import Select from 'react-select';
 import { Form, Row, Col } from 'react-bootstrap';
 import MultiSelect from '@/components/controls/select/multiSelect';
 import { colorOptions, userColorOptions } from './treeLeaf.state';
 
-export default function TreeLeafForm({ isUser, form, onChange, attributes }) {
-  const publicForm = useSelector((store) => store.visualization.publicForm);
-  const cancers = publicForm?.cancers?.filter((c) => c.value !== '*ALL') || [];
+export default function TreeLeafForm({
+  isUser,
+  form,
+  onChange,
+  attributes,
+  cancers: cancerList,
+}) {
+  const cancers = cancerList?.filter((c) => c.value !== '*ALL') || [];
   // only show "All" option if the study doesn't already have an "ALL" cancer type
   const cancerTypes = cancers.some((c) => c.label === 'ALL')
     ? cancers

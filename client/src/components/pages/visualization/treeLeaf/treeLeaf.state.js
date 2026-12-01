@@ -38,14 +38,14 @@ export const PROFILE = 'SBS';
 export const MATRIX = 96;
 
 /**
- * Builds the initial Tree and Leaf form state synchronously from the sidebar form
+ * Builds the initial Tree and Leaf form state from the selected public study options
  */
-export function getInitialFormState({ isUser, publicForm }) {
+export function getInitialFormState({ isUser, publicSelection }) {
   if (isUser) {
     return { color: userColorOptions[0], searchSamples: [] };
   }
-  const value = publicForm?.cancer?.value;
-  const known = (publicForm?.cancers || []).some(
+  const value = publicSelection?.cancer?.value;
+  const known = (publicSelection?.cancers || []).some(
     (c) => c.value === value && c.value !== '*ALL'
   );
   return {
