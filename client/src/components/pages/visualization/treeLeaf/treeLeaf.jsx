@@ -54,6 +54,7 @@ export default function TreeAndLeaf({ state = {}, ...props }) {
       isUser={false}
       publicSelection={publicForm}
       plotId="treeLeafPlot"
+      allowSelect
       {...props}
     />
   );
@@ -244,6 +245,8 @@ function TreeLeafPublicCompare({ state }) {
         publicSelection={{ study, strategy, cancers }}
         cancer={cancer?.value ?? ''}
         plotId="treeLeafPlotPublic"
+        combineUserId={state.id}
+        allowSelect
       />
     </>
   );
@@ -256,11 +259,13 @@ function TreeLeafView({
   plotId,
   allowSelect = false,
   cancer,
+  combineUserId,
   ...props
 }) {
   const dispatch = useDispatch();
+  const combined = Boolean(combineUserId);
   const [form, setForm] = useState(() =>
-    getInitialFormState({ isUser, publicSelection })
+    getInitialFormState({ isUser, publicSelection, combined })
   );
 
   const mergeForm = useCallback(
@@ -270,13 +275,17 @@ function TreeLeafView({
 
   function handleExport() {
     const plotSelector = `#${plotId}`;
-    const studyLabel = isUser ? 'User Data' : publicSelection?.study?.label;
+    const studyLabel = isUser
+      ? 'User Data'
+      : `${publicSelection?.study?.label}${combined ? ' + User Data' : ''}`;
     const fileName = `treeLeafPlot ${studyLabel} ${form.color.label}.svg`;
     exportSvg(plotSelector, fileName);
   }
 
   const handleSelect = useCallback(
     (event) => {
+      // public samples are not in the user session
+      if (combined && event?.Source !== 'User') return;
       dispatch(
         actions.mergeVisualization({
           main: {
@@ -290,7 +299,7 @@ function TreeLeafView({
         })
       );
     },
-    [dispatch]
+    [dispatch, combined]
   );
 
   const defaultFallback = isUser
@@ -316,6 +325,7 @@ function TreeLeafView({
             isUser={isUser}
             publicSelection={publicSelection}
             plotId={plotId}
+            combineUserId={combineUserId}
             form={cancer === undefined ? form : { ...form, cancer }}
             showCancer={!isUser && cancer === undefined}
             onChange={mergeForm}
@@ -333,6 +343,7 @@ function TreeLeafContent({
   isUser,
   publicSelection,
   plotId,
+  combineUserId,
   form,
   showCancer,
   onChange,
@@ -340,6 +351,7 @@ function TreeLeafContent({
   onSelect,
 }) {
   const { id: sessionId } = state;
+  const combined = Boolean(combineUserId);
   const study = publicSelection?.study?.value ?? DEFAULT_STUDY;
   const strategy = publicSelection?.strategy?.value ?? DEFAULT_STRATEGY;
 
@@ -352,6 +364,7 @@ function TreeLeafContent({
         profile: PROFILE,
         matrix: MATRIX,
         cancer: form.cancer,
+        ...(combined && { userId: combineUserId, combine: true }),
       };
 
   const graphData = useRecoilValue(graphDataSelector(params));
@@ -380,6 +393,7 @@ function TreeLeafContent({
 
   const plotTitle = getPlotTitle({
     isUser,
+    combined,
     form,
     studyLabel: publicSelection?.study?.label,
     signatureSetName: parameters?.signatureSetName,
@@ -390,6 +404,7 @@ function TreeLeafContent({
       <div className="d-flex justify-content-between align-items-end">
         <TreeLeafForm
           isUser={isUser}
+          combined={combined}
           form={form}
           onChange={onChange}
           attributes={attributes}

@@ -34,10 +34,17 @@ export const plotStyle = {
   highlightColor: 'yellow',
 };
 
-export function getPlotTitle({ isUser, form, studyLabel, signatureSetName }) {
+export function getPlotTitle({
+  isUser,
+  combined,
+  form,
+  studyLabel,
+  signatureSetName,
+}) {
+  const dataLabel = combined ? `${studyLabel} + User Data` : studyLabel;
   let plotTitle = isUser
     ? `User Data - ${form.color.label}`
-    : `${studyLabel} - ${form.color.label}`;
+    : `${dataLabel} - ${form.color.label}`;
 
   if (
     !isUser &&
@@ -97,9 +104,11 @@ export function createNodeStyles({ attributes, form, colorScale }) {
       return highlightColor;
     }
 
-    return name && attributes[name]
-      ? colorScale(attributes[name][form.color.value])
-      : stroke;
+    if (!name || !attributes[name]) return stroke;
+    const value = attributes[name][form.color.value];
+    // user leaves have no signature-based values in combined trees
+    if (form.color.continuous && value == null) return stroke;
+    return colorScale(value);
   }
 
   function getOpacity(name) {
@@ -129,6 +138,7 @@ export function getTooltipHtml(sample, data = {}) {
       : 'Unavailable';
   const rows = [
     ['Sample', sample],
+    ...(data.Source ? [['Source', data.Source]] : []),
     ['Cancer Type', data.Cancer_Type],
     ['Cosine Similarity', cosine],
     ['Dominant Mutation', data.Dmut],

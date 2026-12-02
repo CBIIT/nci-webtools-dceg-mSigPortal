@@ -435,6 +435,7 @@ async function getPublicTreeLeafData(req, res, next) {
     const { connection } = req.app.locals;
     let { study, strategy, cancer, signatureSetName, profile, matrix } =
       req.body;
+    const combine = Boolean(req.body.combine && req.body.userId);
     if (typeof study !== 'string' || !study) {
       return res.status(400).json('A study is required for public data');
     }
@@ -578,10 +579,18 @@ async function getPublicTreeLeafData(req, res, next) {
       .groupBy('b.cancer', 'b.sample');
 
     const [results, cosineSimilarityData] = await Promise.all([
-      wrapper('wrapper', {
-        fn: 'getTreeLeaf',
-        args: { exposureData, seqmatrixData },
-      }),
+      combine
+        ? getUserSeqmatrixData(req, req.body.userId, profile, matrix).then(
+            (userSeqmatrixData) =>
+              wrapper('wrapper', {
+                fn: 'getTreeLeafCombined',
+                args: { exposureData, seqmatrixData, userSeqmatrixData },
+              })
+          )
+        : wrapper('wrapper', {
+            fn: 'getTreeLeaf',
+            args: { exposureData, seqmatrixData },
+          }),
       cosineSimilarityQuery,
     ]);
 
@@ -596,6 +605,7 @@ async function getPublicTreeLeafData(req, res, next) {
     }
 
     for (let record of results.output?.attributes || []) {
+      if (record.Source === 'User') continue;
       record.Cosine_similarity = cosineSimilarityMap.get(record.Sample) || 0;
     }
 
@@ -606,6 +616,7 @@ async function getPublicTreeLeafData(req, res, next) {
       signatureSetName,
       profile,
       matrix,
+      combine,
     };
     const { hierarchy, attributes } = results.output || {};
     if (!hierarchy || !attributes) {
@@ -630,6 +641,22 @@ async function getPublicTreeLeafData(req, res, next) {
   }
 }
 
+async function getUserSeqmatrixData(req, userId, profile, matrix) {
+  const connection = req.app.locals.sqlite(userId, 'local');
+  const seqmatrixData = await connection
+    .select('*', connection.raw('profile || matrix as profileMatrix'))
+    .from('seqmatrix')
+    .where({ profile })
+    .andWhere(function () {
+      // matrix may be stored as integer or string depending on import path
+      this.where('matrix', matrix).orWhere('matrix', String(matrix));
+    });
+  if (!seqmatrixData?.length) {
+    throw new Error(`No SBS96 seqmatrix data found for user session ${userId}`);
+  }
+  return seqmatrixData;
+}
+
 async function getUserTreeLeafData(req, res, next) {
   const { logger } = req.app.locals;
   try {
@@ -638,28 +665,19 @@ async function getUserTreeLeafData(req, res, next) {
       throw new Error('Missing userId for user tree leaf data');
     }
 
-    const connection = req.app.locals.sqlite(userId, 'local');
-    const seqmatrixData = await connection
-      .select('*', connection.raw('profile || matrix as profileMatrix'))
-      .from('seqmatrix')
-      .where({ profile })
-      .andWhere(function () {
-        // matrix may be stored as integer or string depending on import path
-        this.where('matrix', matrix).orWhere('matrix', String(matrix));
-      });
+    const seqmatrixData = await getUserSeqmatrixData(
+      req,
+      userId,
+      profile,
+      matrix
+    );
 
     logger.info('[treeLeaf/user] request', {
       userId,
       profile,
       matrix,
-      rows: seqmatrixData?.length || 0,
+      rows: seqmatrixData.length,
     });
-
-    if (!seqmatrixData?.length) {
-      throw new Error(
-        `No SBS96 seqmatrix data found for user session ${userId}`
-      );
-    }
 
     const results = await wrapper('wrapper', {
       fn: 'getTreeLeafUser',
@@ -704,8 +722,11 @@ async function getUserTreeLeafData(req, res, next) {
   }
 }
 
-// user results are not cached
+// user and combined results are not cached
 function routeUserTreeLeaf(req, res, next) {
+  if (req.body.combine && req.body.userId) {
+    return getPublicTreeLeafData(req, res, next);
+  }
   if (req.body.userId || req.body.source === 'user') {
     return getUserTreeLeafData(req, res, next);
   }

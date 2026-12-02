@@ -1,7 +1,11 @@
 import Select from 'react-select';
 import { Form, Row, Col } from 'react-bootstrap';
 import MultiSelect from '@/components/controls/select/multiSelect';
-import { colorOptions, userColorOptions } from './treeLeaf.state';
+import {
+  colorOptions,
+  combinedColorOptions,
+  userColorOptions,
+} from './treeLeaf.state';
 
 export function getCancerTypeOptions(cancerList) {
   const cancers = cancerList?.filter((c) => c.value !== '*ALL') || [];
@@ -10,6 +14,7 @@ export function getCancerTypeOptions(cancerList) {
 
 export default function TreeLeafForm({
   isUser,
+  combined = false,
   form,
   onChange,
   attributes,
@@ -19,7 +24,11 @@ export default function TreeLeafForm({
   const cancerTypes = getCancerTypeOptions(cancers);
   const selectedCancer =
     cancerTypes.find((c) => c.value === form.cancer) ?? cancerTypes[0];
-  const leafColorOptions = isUser ? userColorOptions : colorOptions;
+  const leafColorOptions = isUser
+    ? userColorOptions
+    : combined
+    ? combinedColorOptions
+    : colorOptions;
 
   function handleSearch(e) {
     onChange({ searchSamples: e });
