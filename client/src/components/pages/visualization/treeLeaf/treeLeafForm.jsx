@@ -3,18 +3,23 @@ import { Form, Row, Col } from 'react-bootstrap';
 import MultiSelect from '@/components/controls/select/multiSelect';
 import { colorOptions, userColorOptions } from './treeLeaf.state';
 
+export function getCancerTypeOptions(cancerList) {
+  const cancers = cancerList?.filter((c) => c.value !== '*ALL') || [];
+  // only show "All" option if the study doesn't already have an "ALL" cancer type
+  return cancers.some((c) => c.label === 'ALL')
+    ? cancers
+    : [{ label: 'All', value: '' }].concat(cancers);
+}
+
 export default function TreeLeafForm({
   isUser,
   form,
   onChange,
   attributes,
-  cancers: cancerList,
+  cancers,
+  showCancer = !isUser,
 }) {
-  const cancers = cancerList?.filter((c) => c.value !== '*ALL') || [];
-  // only show "All" option if the study doesn't already have an "ALL" cancer type
-  const cancerTypes = cancers.some((c) => c.label === 'ALL')
-    ? cancers
-    : [{ label: 'All', value: '' }].concat(cancers);
+  const cancerTypes = getCancerTypeOptions(cancers);
   const selectedCancer =
     cancerTypes.find((c) => c.value === form.cancer) ?? cancerTypes[0];
   const leafColorOptions = isUser ? userColorOptions : colorOptions;
@@ -41,7 +46,7 @@ export default function TreeLeafForm({
   return (
     <Form>
       <Row>
-        {!isUser && (
+        {showCancer && (
           <Col md="auto">
             <Form.Group controlId="cancerType" className="mb-3">
               <Form.Label>Cancer Type</Form.Label>

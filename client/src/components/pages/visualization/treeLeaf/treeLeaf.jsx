@@ -13,11 +13,14 @@ import Select from 'react-select';
 import { useDispatch, useSelector } from 'react-redux';
 import { useRecoilValue } from 'recoil';
 import { actions } from '@/services/store/visualization';
-import { useExposureOptionsQuery } from '@/services/store/rootApi';
+import {
+  useExposureOptionsQuery,
+  useSeqmatrixOptionsQuery,
+} from '@/services/store/rootApi';
 import Loader from '@/components/controls/loader/loader';
 import ErrorBoundary from '@/components/controls/errorBoundary/error-boundary';
 import D3TreeLeaf from './treeLeafPlot';
-import TreeLeafForm from './treeLeafForm';
+import TreeLeafForm, { getCancerTypeOptions } from './treeLeafForm';
 import { exportSvg, groupBy, getPlotTitle } from './treeLeaf.utils';
 import {
   graphDataSelector,
@@ -109,16 +112,30 @@ function uniqueOptions(values) {
 }
 
 function TreeLeafPublicCompare({ state }) {
-  const { data, error, isLoading } = useExposureOptionsQuery({});
-  const [selection, setSelection] = useState({ study: null, strategy: null });
+  const exposureQuery = useExposureOptionsQuery({});
+  const seqmatrixQuery = useSeqmatrixOptionsQuery({
+    columns: ['study', 'strategy', 'cancer'],
+    profile: PROFILE,
+    matrix: MATRIX,
+  });
+  const isLoading = exposureQuery.isLoading || seqmatrixQuery.isLoading;
+  const error = exposureQuery.error || seqmatrixQuery.error;
+  const [selection, setSelection] = useState({
+    study: null,
+    strategy: null,
+    cancer: null,
+  });
 
-  const sbs96Options = useMemo(
-    () =>
-      (data || []).filter((e) =>
-        e.signatureSetName?.endsWith(`${PROFILE}${MATRIX}`)
-      ),
-    [data]
-  );
+  // tree and leaf needs both SBS96 exposure and SBS96 seqmatrix data
+  const sbs96Options = useMemo(() => {
+    const key = (e) => `${e.study}|${e.strategy}|${e.cancer}`;
+    const seqmatrixKeys = new Set((seqmatrixQuery.data || []).map(key));
+    return (exposureQuery.data || []).filter(
+      (e) =>
+        e.signatureSetName?.endsWith(`${PROFILE}${MATRIX}`) &&
+        seqmatrixKeys.has(key(e))
+    );
+  }, [exposureQuery.data, seqmatrixQuery.data]);
   const studyOptions = useMemo(
     () => uniqueOptions(sbs96Options.map((e) => e.study)),
     [sbs96Options]
@@ -153,12 +170,17 @@ function TreeLeafPublicCompare({ state }) {
       ),
     [sbs96Options, study, strategy]
   );
+  const cancerTypes = useMemo(() => getCancerTypeOptions(cancers), [cancers]);
+  const cancer =
+    cancerTypes.find((e) => e.value === selection.cancer?.value) ??
+    cancerTypes[0];
 
   if (isLoading) return <Loader message="Loading Public Data Options" />;
   if (error || !studyOptions.length) {
     return (
       <Alert variant="warning" className="m-3">
-        Public SBS96 signature activity data is unavailable.
+        Public SBS96 signature activity and mutational spectrum data is
+        unavailable.
       </Alert>
     );
   }
@@ -174,7 +196,9 @@ function TreeLeafPublicCompare({ state }) {
                 inputId="treeLeafPublicStudy"
                 value={study}
                 options={studyOptions}
-                onChange={(e) => setSelection((prev) => ({ ...prev, study: e }))}
+                onChange={(e) =>
+                  setSelection((prev) => ({ ...prev, study: e, cancer: null }))
+                }
                 aria-label="Public Study Selector"
               />
             </Form.Group>
@@ -187,9 +211,27 @@ function TreeLeafPublicCompare({ state }) {
                 value={strategy}
                 options={strategyOptions}
                 onChange={(e) =>
-                  setSelection((prev) => ({ ...prev, strategy: e }))
+                  setSelection((prev) => ({
+                    ...prev,
+                    strategy: e,
+                    cancer: null,
+                  }))
                 }
                 aria-label="Public Experimental Strategy Selector"
+              />
+            </Form.Group>
+          </Col>
+          <Col md="auto">
+            <Form.Group controlId="treeLeafPublicCancer">
+              <Form.Label>Cancer Type</Form.Label>
+              <Select
+                inputId="treeLeafPublicCancer"
+                value={cancer}
+                options={cancerTypes}
+                onChange={(e) =>
+                  setSelection((prev) => ({ ...prev, cancer: e }))
+                }
+                aria-label="Public Cancer Type Selector"
               />
             </Form.Group>
           </Col>
@@ -200,6 +242,7 @@ function TreeLeafPublicCompare({ state }) {
         state={state}
         isUser={false}
         publicSelection={{ study, strategy, cancers }}
+        cancer={cancer?.value ?? ''}
         plotId="treeLeafPlotPublic"
       />
     </>
@@ -212,6 +255,7 @@ function TreeLeafView({
   publicSelection,
   plotId,
   allowSelect = false,
+  cancer,
   ...props
 }) {
   const dispatch = useDispatch();
@@ -261,6 +305,7 @@ function TreeLeafView({
       {...props}
     >
       <ErrorBoundary
+        key={cancer ?? ''}
         fallback={(error) => (
           <Alert variant="warning">{error?.message || defaultFallback}</Alert>
         )}
@@ -271,7 +316,8 @@ function TreeLeafView({
             isUser={isUser}
             publicSelection={publicSelection}
             plotId={plotId}
-            form={form}
+            form={cancer === undefined ? form : { ...form, cancer }}
+            showCancer={!isUser && cancer === undefined}
             onChange={mergeForm}
             onExport={handleExport}
             onSelect={allowSelect ? handleSelect : undefined}
@@ -288,6 +334,7 @@ function TreeLeafContent({
   publicSelection,
   plotId,
   form,
+  showCancer,
   onChange,
   onExport,
   onSelect,
@@ -347,6 +394,7 @@ function TreeLeafContent({
           onChange={onChange}
           attributes={attributes}
           cancers={publicSelection?.cancers}
+          showCancer={showCancer}
         />
         <Button variant="link" onClick={onExport}>
           Export Plot
