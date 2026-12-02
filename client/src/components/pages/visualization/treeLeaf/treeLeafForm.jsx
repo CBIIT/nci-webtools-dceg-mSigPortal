@@ -5,10 +5,7 @@ import { colorOptions, userColorOptions } from './treeLeaf.state';
 
 export function getCancerTypeOptions(cancerList) {
   const cancers = cancerList?.filter((c) => c.value !== '*ALL') || [];
-  // only show "All" option if the study doesn't already have an "ALL" cancer type
-  return cancers.some((c) => c.label === 'ALL')
-    ? cancers
-    : [{ label: 'All', value: '' }].concat(cancers);
+  return [{ label: 'All', value: '' }].concat(cancers);
 }
 
 export default function TreeLeafForm({

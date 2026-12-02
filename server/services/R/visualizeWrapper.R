@@ -38,6 +38,12 @@ wrapper <- function(fn, args, config = list()) {
   )
 }
 
+# Whole-study files repeat samples under an aggregate "ALL" cancer in some studies; see database/README.md
+drop_aggregate_cancer_rows <- function(data) {
+  specific <- unique(data$Sample[data$Cancer_Type != "ALL"])
+  data[!(data$Cancer_Type == "ALL" & data$Sample %in% specific), ]
+}
+
 # load public seqmatrix data from S3
 # Returns list with either 'data' on success or 'error' on failure
 # PanCancer ("*ALL") loads the full study file across all cancer types; requires experimentalStrategy
@@ -47,7 +53,7 @@ load_public_seqmatrix_data <- function(study, cancerType, experimentalStrategy =
       return(list(error = paste0("Experimental strategy required for PanCancer data. Study: ", study)))
     }
     data <- s3load_as(paste0(config$prefix, "Seqmatrix/", study, "_", experimentalStrategy, "_seqmatrix_refdata.RData"), config$bucket)
-    return(list(data = data))
+    return(list(data = drop_aggregate_cancer_rows(data)))
   }
 
   # Build filter based on whether Dataset is provided
@@ -128,6 +134,7 @@ msigportal.getPublicData <- function(args, config) {
   if (args$cancerType == "PanCancer") {
     svgfiles_public <- svgfiles %>%
       filter(Study == args$study, Dataset == args$experimentalStrategy) %>%
+      drop_aggregate_cancer_rows() %>%
       select(-Study) %>%
       arrange(Sample)
   } else {
