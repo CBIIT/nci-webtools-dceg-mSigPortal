@@ -3,7 +3,6 @@ import * as d3 from 'd3';
 import {
   plotStyle,
   getTreeFit,
-  getOverlayLayout,
   createColorScale,
   createNodeStyles,
   getTooltipHtml,
@@ -28,6 +27,14 @@ export default function D3TreeLeaf({
   const plotHandleRef = useRef(null);
   const { color, searchSamples } = form;
 
+  // viewBox units per screen pixel; null while hidden (e.g. inactive tab)
+  function getOverlayScale() {
+    const renderedWidth = plotRef.current?.clientWidth;
+    return renderedWidth
+      ? (width * plotStyle.viewBoxScale) / renderedWidth
+      : null;
+  }
+
   useEffect(() => {
     if (!plotRef.current) return;
     if (!layout || !attributes) {
@@ -42,7 +49,17 @@ export default function D3TreeLeaf({
     );
     plotRef.current.replaceChildren(plot.node);
     plotHandleRef.current = plot;
+    plot.setOverlayScale(getOverlayScale());
   }, [layout, attributes, id, width, height, onSelect]);
+
+  useEffect(() => {
+    if (!plotRef.current) return;
+    const observer = new ResizeObserver(() =>
+      plotHandleRef.current?.setOverlayScale(getOverlayScale())
+    );
+    observer.observe(plotRef.current);
+    return () => observer.disconnect();
+  }, [width]);
 
   // restyles in place so changing color or search keeps the DOM and zoom
   useEffect(() => {
@@ -214,18 +231,13 @@ function createForceDirectedTree(
   }
 
   // append title
-  const overlay = getOverlayLayout(width, height);
-  const titleText = svg
-    .append('g')
-    .attr('id', `${id}-title`)
-    .attr('transform', `translate(0, ${overlay.titleY})`)
+  const titleGroup = svg.append('g').attr('id', `${id}-title`);
+  const titleText = titleGroup
     .append('text')
-    .attr('x', 0)
-    .attr('y', 20)
     .attr('fill', 'black')
     .attr('text-anchor', 'middle')
     .style('font-weight', 'bold')
-    .style('font-size', '24px');
+    .style('font-size', '16px');
 
   function updateStyle({ form, plotTitle }) {
     const colorFill = createColorScale(attributes, form.color);
@@ -247,15 +259,54 @@ function createForceDirectedTree(
       idPrefix: id,
       color: colorFill,
       title: form.color.label,
-      x: overlay.legendX,
-      y: overlay.legendY,
     };
-    form.color.continuous
+    legendGroup = form.color.continuous
       ? continuousLegend(legendParams)
       : categoricalLegend(legendParams);
+    applyOverlayTransform();
   }
 
-  return { node: container.node(), updateStyle };
+  // title and legend are drawn in screen pixels, then scaled into the viewBox
+  let legendGroup = null;
+  let overlayScale = 1;
+  const viewBoxRight = (width - marginLeft - radius) * viewBoxScale;
+  const viewBoxTop = (-marginTop - radius) * viewBoxScale;
+  const viewBoxCenter = viewBoxRight - (width * viewBoxScale) / 2;
+  function applyOverlayTransform() {
+    titleGroup.attr(
+      'transform',
+      `translate(${viewBoxCenter}, ${viewBoxTop + 30 * overlayScale}) scale(${overlayScale})`
+    );
+    if (!legendGroup) return;
+    // getBBox is all zeros while the plot is hidden; the resize observer re-runs this once shown
+    const { x: left, width: legendWidth } = legendGroup.node().getBBox();
+    const x = viewBoxRight - (20 + left + legendWidth) * overlayScale;
+    const y = viewBoxTop + 70 * overlayScale;
+    legendGroup.attr(
+      'transform',
+      `translate(${x}, ${y}) scale(${overlayScale})`
+    );
+  }
+
+  function setOverlayScale(scale) {
+    if (!scale) return;
+    overlayScale = scale;
+    applyOverlayTransform();
+  }
+
+  return { node: container.node(), updateStyle, setOverlayScale };
+}
+
+const LEGEND_FONT_SIZE = '16px';
+const LEGEND_TITLE_GAP = 10;
+
+function appendLegendTitle(group, title) {
+  group
+    .append('text')
+    .attr('fill', 'black')
+    .attr('font-weight', 'bold')
+    .style('font-size', LEGEND_FONT_SIZE)
+    .text(title);
 }
 
 function continuousLegend({
@@ -263,10 +314,8 @@ function continuousLegend({
   idPrefix,
   color,
   title = '',
-  x = 10,
-  y = 10,
-  width = 50,
-  height = 300,
+  width = 16,
+  height = 200,
 } = {}) {
   // define gradient
   const defs = svg.append('defs');
@@ -290,36 +339,27 @@ function continuousLegend({
     .attr('offset', (d) => d.offset)
     .attr('stop-color', (d) => d.color);
 
-  // add legend rect
-  const group = svg
-    .append('g')
-    .attr('id', `${idPrefix}-legend`)
-    .attr('transform', `translate(${x}, ${y})`);
+  const group = svg.append('g').attr('id', `${idPrefix}-legend`);
+  appendLegendTitle(group, title);
 
-  const legendBar = group.append('g').attr('transform', `translate(0, 15)`);
+  const legendBar = group
+    .append('g')
+    .attr('transform', `translate(0, ${LEGEND_TITLE_GAP})`);
 
   legendBar
     .append('rect')
     .attr('width', width)
     .attr('height', height)
+    .attr('stroke', '#999')
     .style('fill', `url(#${idPrefix}-linear-gradient)`);
 
-  // add legend axis labels
   const axisScale = d3.scaleLinear().domain(color.domain()).range([height, 0]);
-  const axisLeft = (g) =>
-    g.call(d3.axisLeft(axisScale)).style('font-size', '17px');
-  legendBar.call(axisLeft);
-
-  // add title
-  group
-    .append('text')
-    .attr('x', width)
-    .attr('y', 0)
-    .attr('fill', 'black')
-    .attr('text-anchor', 'end')
-    .attr('font-weight', 'bold')
-    .attr('class', 'h5 title')
-    .text(title);
+  legendBar
+    .append('g')
+    .attr('transform', `translate(${width}, 0)`)
+    .call(d3.axisRight(axisScale).ticks(5).tickSize(6))
+    .call((g) => g.select('.domain').remove())
+    .style('font-size', LEGEND_FONT_SIZE);
 
   return group;
 }
@@ -329,55 +369,38 @@ function categoricalLegend({
   idPrefix,
   color,
   title,
-  x = 10,
-  y = 10,
-  size = 25,
+  size = 16,
+  gap = 6,
 } = {}) {
   const keys = color.domain();
 
-  // add legend group
-  const group = svg
+  const group = svg.append('g').attr('id', `${idPrefix}-legend`);
+  appendLegendTitle(group, title);
+
+  const rows = group
     .append('g')
-    .attr('id', `${idPrefix}-legend`)
-    .attr('transform', `translate(${x}, ${y})`);
-
-  // add legend bar
-  const legendBar = group.append('g').attr('transform', `translate(0, 10)`);
-
-  legendBar
-    .selectAll('treeleaf-legend-colors')
+    .attr('transform', `translate(0, ${LEGEND_TITLE_GAP})`)
+    .selectAll('g')
     .data(keys)
-    .enter()
+    .join('g')
+    .attr('transform', (d, i) => `translate(0, ${i * (size + gap)})`);
+
+  rows
     .append('rect')
-    .attr('x', 0)
-    .attr('y', (d, i) => i * size)
     .attr('width', size)
     .attr('height', size)
+    .attr('rx', 2)
     .style('fill', color);
 
-  legendBar
-    .selectAll('treeleaf-legend-labels')
-    .data(keys)
-    .enter()
+  // dy 0.35em centers the text on the swatch in every browser (unlike alignment-baseline)
+  rows
     .append('text')
-    .attr('x', -5)
-    .attr('y', (d, i) => i * size + size / 2)
+    .attr('x', size + 8)
+    .attr('y', size / 2)
+    .attr('dy', '0.35em')
     .attr('fill', 'black')
-    .attr('text-anchor', 'end')
-    .style('alignment-baseline', 'middle')
-    .style('font-size', '15px')
+    .style('font-size', LEGEND_FONT_SIZE)
     .text((d) => d ?? 'Unavailable');
-
-  // add title
-  group
-    .append('text')
-    .attr('x', size)
-    .attr('y', 0)
-    .attr('fill', 'black')
-    .attr('text-anchor', 'end')
-    .attr('font-weight', 'bold')
-    .attr('class', 'h5 title')
-    .text(title);
 
   return group;
 }

@@ -76,16 +76,6 @@ export function getTreeFit(nodes, width, height) {
   return { cx, cy, treeScale };
 }
 
-/** Title and legend anchors in viewBox coordinates. */
-export function getOverlayLayout(width, height) {
-  const { viewBoxScale } = plotStyle;
-  return {
-    titleY: (-height / 2 + 10) * viewBoxScale,
-    legendX: (width / 2 - 40) * viewBoxScale,
-    legendY: (-height / 2 + 20) * viewBoxScale,
-  };
-}
-
 export function createColorScale(attributes, color) {
   const colorValues = Object.values(attributes).map((e) => e[color.value]);
   return color.continuous

@@ -85,7 +85,7 @@ function TreeLeafTabs({ state }) {
             as="button"
             className="outline-none visualization"
           >
-            <strong>Public</strong>
+            <strong>Compare to Public Data</strong>
           </Nav.Link>
         </Nav.Item>
       </Nav>
