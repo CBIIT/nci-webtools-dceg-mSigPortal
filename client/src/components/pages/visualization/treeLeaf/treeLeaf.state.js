@@ -33,23 +33,33 @@ export const userColorOptions = [
   },
 ];
 
+/** Leaf color options for user leaves clustered with public samples. */
+export const combinedColorOptions = [
+  {
+    label: 'Data Source',
+    value: 'Source',
+    continuous: false,
+  },
+  ...colorOptions,
+];
+
 export const SIGNATURE_SET_NAME = 'COSMIC_v3_Signatures_GRCh37_SBS96';
 export const PROFILE = 'SBS';
 export const MATRIX = 96;
 
 /**
- * Builds the initial Tree and Leaf form state synchronously from the sidebar form
+ * Builds the initial Tree and Leaf form state from the selected public study options
  */
-export function getInitialFormState({ isUser, publicForm }) {
+export function getInitialFormState({ isUser, publicSelection, combined }) {
   if (isUser) {
     return { color: userColorOptions[0], searchSamples: [] };
   }
-  const value = publicForm?.cancer?.value;
-  const known = (publicForm?.cancers || []).some(
+  const value = publicSelection?.cancer?.value;
+  const known = (publicSelection?.cancers || []).some(
     (c) => c.value === value && c.value !== '*ALL'
   );
   return {
-    color: colorOptions[0],
+    color: combined ? combinedColorOptions[0] : colorOptions[0],
     searchSamples: [],
     cancer: known ? value : '',
   };

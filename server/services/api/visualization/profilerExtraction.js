@@ -19,6 +19,13 @@ import { sendNotification } from '../../notifications.js';
 import { formatObject } from '../../logger.js';
 const r = rWrapper.async;
 
+// must match the argparse options in mSigPortal_Profiler_Extraction.py
+const profilerOptions = new Set([
+  'Input_Format', 'Input_Path', 'Project_ID', 'Output_Dir', 'Genome_Building',
+  'Data_Type', 'Filter', 'Collapse', 'gzip', 'vcf_split_all_filter', 'Bed',
+  'Cluster', 'Plotting', 'SeqInfo',
+]);
+
 // transform all matrix files into a single json object
 export async function getMatrices(matrixFolder) {
   let files = [];
@@ -103,16 +110,16 @@ export async function profilerExtraction(
       }),
     };
     const cliArgs = Object.entries(transformArgs)
-      .reduce((params, [key, value]) => [...params, `--${key} ${value}`], [])
-      .join(' ');
+      .filter(([key]) => profilerOptions.has(key))
+      .map(([key, value]) => `--${key}=${value}`);
 
     logger.info(`[${id}] Run Profiler Extraction`);
     // PYTHON_BIN lets the image select a non-default interpreter (e.g. python3.13 on AL2023,
     // where /usr/bin/python3 must stay at the system version)
     const script = await execa(
       env.PYTHON_BIN || 'python3',
-      ['services/python/mSigPortal_Profiler_Extraction.py', cliArgs],
-      { shell: true, all: true }
+      ['services/python/mSigPortal_Profiler_Extraction.py', ...cliArgs],
+      { all: true }
     )
       .pipeStdout(process.stdout)
       .pipeStderr(process.stderr)

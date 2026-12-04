@@ -1,154 +1,179 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from 'react-bootstrap';
 import { saveAs } from 'file-saver';
 import { LoadingOverlay } from '@/components/controls/loading-overlay/loading-overlay';
 import { useSelector, useDispatch } from 'react-redux';
 import { actions } from '@/services/store/modal';
 
-export default function Download() {
+export default function Download({ state }) {
   const dispatch = useDispatch();
-  const visualization = useSelector((state) => state.visualization);
-  const mergeError = (msg) =>
-    dispatch(actions.mergeModal({ error: { visible: true, message: msg } }));
-
-  const {
-    source,
-    study,
-    experimentalStrategy,
-    cancerType,
-    id,
-    downloads,
-    statistics,
-  } = visualization.main;
-
-  const [downloading, setDownload] = useState([]);
+  const visualization = useSelector((store) => store.visualization);
+  const { source, id } = state;
+  const { study, cancer, strategy } = visualization.publicForm;
+  const [results, setResults] = useState(null);
+  const [resultsError, setResultsError] = useState('');
+  const [resultsAttempt, setResultsAttempt] = useState(0);
+  const [downloading, setDownloading] = useState([]);
+  const [downloadingPublic, setDownloadingPublic] = useState(false);
   const [downloadingWorkspace, setWorkspace] = useState(false);
+  const mergeError = (message) =>
+    dispatch(actions.mergeModal({ error: { visible: true, message } }));
+
+  useEffect(() => {
+    if (source !== 'user' || !id) return;
+    const controller = new AbortController();
+    setResults(null);
+    setResultsError('');
+    fetch('api/getResults', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(
+            `Results are not available (HTTP ${response.status}).`
+          );
+        }
+        return response.json();
+      })
+      .then(setResults)
+      .catch((error) => {
+        if (error.name !== 'AbortError') setResultsError(error.message);
+      });
+    return () => controller.abort();
+  }, [source, id, resultsAttempt]);
 
   async function downloadOutput(file) {
-    setDownload((downloading) => [...downloading, file]);
-    const response = await fetch(
-      `api/visualization/download?id=${id}&file=${file}`
-    );
-    if (response.ok) {
-      saveAs(
-        await response.blob(),
-        file.split('/')[file.split('/').length - 1]
-      );
-    } else {
-      mergeError(`${file} is not available`);
+    setDownloading((current) => [...current, file]);
+    try {
+      const query = new URLSearchParams({ id, file });
+      const response = await fetch(`api/visualization/download?${query}`);
+      if (!response.ok) throw new Error(`${file} is not available.`);
+      saveAs(await response.blob(), file.split('/').pop());
+    } catch (error) {
+      mergeError(error.message || 'The download failed.');
+    } finally {
+      setDownloading((current) => current.filter((item) => item !== file));
     }
-    setDownload((downloading) => downloading.filter((item) => item != file));
   }
 
   async function downloadPublic() {
-    setDownload([1]);
-    const response = await fetch(`api/visualization/downloadPublic`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        fn: 'downloadPublicData',
-        args: {
-          id,
-          study: study,
-          cancerType: cancerType,
-          experimentalStrategy: experimentalStrategy,
-        },
-      }),
-    });
-
-    if (response.ok) {
+    setDownloadingPublic(true);
+    try {
+      const response = await fetch('api/visualization/downloadPublic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          args: {
+            study: study.value,
+            cancerType: cancer.value,
+            experimentalStrategy: strategy.value,
+          },
+        }),
+      });
+      if (!response.ok) throw new Error('Public data is not available.');
       saveAs(
         await response.blob(),
-        `msigportal-${study}-${cancerType}-${experimentalStrategy}.tar.gz`
+        `msigportal-${study.value}-${cancer.value}-${strategy.value}.tar.gz`
       );
-    } else {
-      mergeError(`public data is not available`);
+    } catch (error) {
+      mergeError(error.message || 'The public data download failed.');
+    } finally {
+      setDownloadingPublic(false);
     }
-    setDownload([]);
   }
 
-  // downloads current sesssion from tmp/[id] along with redux state
   async function downloadWorkspace() {
     setWorkspace(true);
-
-    const { mutationalProfiles, ...rest } = visualization;
-    const response = await fetch(`api/downloadWorkspace`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        id,
-        state: {
-          visualization: {
-            ...rest,
-            state: {
-              ...rest.state,
-              email: '',
-              queueMode: false,
-              displayTab: 'profilerSummary',
+    try {
+      const { mutationalProfiles, userForm, ...rest } = visualization;
+      const response = await fetch('api/downloadWorkspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: source === 'user' ? id : undefined,
+          snapshot: true,
+          state: {
+            visualization: {
+              ...rest,
+              userForm: { ...userForm, email: '' },
+              main: {
+                ...rest.main,
+                id: id || '',
+                displayTab: 'profilerSummary',
+              },
             },
           },
-        },
-      }),
-    });
-
-    if (response.ok) {
-      saveAs(await response.blob(), 'visualization-workspace.zip');
-    } else {
-      mergeError(
-        `error - Please calculate Cosine Similarity tab before attempt to download the workspace`
-      );
+        }),
+      });
+      if (!response.ok) throw new Error('The snapshot is not available.');
+      saveAs(await response.blob(), 'visualization-snapshot.zip');
+    } catch (error) {
+      mergeError(error.message || 'The snapshot download failed.');
+    } finally {
+      setWorkspace(false);
     }
-    setWorkspace(false);
   }
 
   return (
     <div className="bg-white border rounded p-4">
-      {source == 'user' ? (
+      {source === 'user' ? (
         <>
-          {statistics.length > 0 ? (
-            <div>
-              <p>{statistics}</p>
-              <p>
-                Use the following links to download all analyzed data and
-                visualization from selected or input dataset:
-              </p>
+          {resultsError ? (
+            <div role="alert">
+              <p>{resultsError}</p>
+              <Button
+                variant="link"
+                onClick={() => setResultsAttempt((attempt) => attempt + 1)}
+              >
+                Retry
+              </Button>
             </div>
+          ) : !results ? (
+            <p>Loading files...</p>
           ) : (
-            <p>No statistics available</p>
-          )}
-          {downloads.length > 0 ? (
-            <div>
-              {downloads.map((file) => (
-                <div key={file}>
-                  <Button variant="link" onClick={() => downloadOutput(file)}>
-                    <LoadingOverlay active={downloading.indexOf(file) != -1} />
-                    Download {file.split('/')[file.split('/').length - 1]}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p>No files available</p>
+            <>
+              {results.statistics && (
+                <p style={{ whiteSpace: 'pre-wrap' }}>{results.statistics}</p>
+              )}
+              {results.downloads.length ? (
+                results.downloads.map((file) => (
+                  <div key={file}>
+                    <Button
+                      variant="link"
+                      disabled={downloading.includes(file)}
+                      onClick={() => downloadOutput(file)}
+                    >
+                      <LoadingOverlay active={downloading.includes(file)} />
+                      Download {file.split('/').pop()}
+                    </Button>
+                  </div>
+                ))
+              ) : (
+                <p>No files available</p>
+              )}
+            </>
           )}
         </>
       ) : (
-        <div>
-          <Button variant="link" onClick={() => downloadPublic()}>
-            <LoadingOverlay active={downloading.length > 0} />
-            Download matrices of different mutational profiles for selected
-            study
-          </Button>
-        </div>
+        <Button
+          variant="link"
+          disabled={downloadingPublic}
+          onClick={downloadPublic}
+        >
+          <LoadingOverlay active={downloadingPublic} />
+          Download matrices for selected study
+        </Button>
       )}
-      <Button variant="link" onClick={() => downloadWorkspace()}>
+      <Button
+        variant="link"
+        disabled={downloadingWorkspace}
+        onClick={downloadWorkspace}
+      >
         <LoadingOverlay active={downloadingWorkspace} />
-        Download Workspace
+        Download Snapshot
       </Button>
     </div>
   );

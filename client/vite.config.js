@@ -61,5 +61,11 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: {
       include: ['react', 'react-dom'],
     },
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./vitest.setup.js'],
+      include: ['src/**/*.test.{js,jsx}'],
+      coverage: { provider: 'v8' },
+    },
   };
 });

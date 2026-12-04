@@ -117,7 +117,7 @@ export default function PublicForm() {
             value: e,
           })),
       ];
-      if (study.value == 'PCAWG' || study.value == 'TCGA') {
+      if (options.length > 1) {
         return [
           ...options,
           {

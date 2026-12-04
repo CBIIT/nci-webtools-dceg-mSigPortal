@@ -53,6 +53,28 @@ Notes:
 
 1. Sequencing Strategy/Dataset are used interchangably (eg: WES, WGS, etc)
 
+### Cancer types and "all cancers"
+
+Some source studies (e.g. LCM-Normal-Tissues) list every sample twice: once under its specific cancer and again under an aggregate cancer named `ALL`. Other studies use `ALL` as a real cancer type (acute lymphoblastic leukemia in non-PCAWG). Queries that leave out the cancer filter would return the aggregate copies as duplicate samples (double-counted mutations, pivot errors, oversized R `dist`/`hclust` inputs).
+
+The convention throughout the app:
+
+| Layer | Rule |
+| :---- | :--- |
+| Database import | The `removeAggregateCancerRows` post-import step ([services/cancers.js](services/cancers.js)) deletes `ALL` rows for samples that also exist under another cancer in the same study/strategy, in `seqmatrix`, `exposure`, `association`, `etiology` and `pattern`. Samples that only exist under `ALL` are kept. It runs before the materialized views are refreshed, so option lists no longer offer the aggregate `ALL`. |
+| API queries | "All cancers" means no cancer filter. The client sends `*ALL` (labelled PanCancer) or omits `cancer`; `getData` in `server/services/query.js` drops `*ALL` from the WHERE clause. No per-endpoint deduplication is needed. |
+| R / S3 files | Whole-study `<Study>_<Dataset>_seqmatrix_refdata.RData` files still contain the aggregate rows. `drop_aggregate_cancer_rows` in `server/services/R/visualizeWrapper.R` applies the same rule when PanCancer loads a whole-study file. Any new code that reads whole-study RData files must call it too. |
+| Client forms | PanCancer (`*ALL`) is offered for every study with more than one cancer type (visualization and extraction public forms). Tree & Leaf shows it as "All". |
+
+To check a study for the duplicate pattern, look for samples that appear under more than one cancer type, e.g.
+
+```sql
+select study, strategy, count(*) from (
+  select study, strategy, sample from "seqmatrix"
+  group by study, strategy, sample having count(distinct cancer) > 1
+) t group by study, strategy;
+```
+
 ### Upload to EFS
 
 1. SSH to the EFS host for the account's EFS volume (usually the docker host)
