@@ -1,19 +1,34 @@
-import { useSelector } from 'react-redux';
 import Select from 'react-select';
 import { Form, Row, Col } from 'react-bootstrap';
 import MultiSelect from '@/components/controls/select/multiSelect';
-import { colorOptions, userColorOptions } from './treeLeaf.state';
+import {
+  colorOptions,
+  combinedColorOptions,
+  userColorOptions,
+} from './treeLeaf.state';
 
-export default function TreeLeafForm({ isUser, form, onChange, attributes }) {
-  const publicForm = useSelector((store) => store.visualization.publicForm);
-  const cancers = publicForm?.cancers?.filter((c) => c.value !== '*ALL') || [];
-  // only show "All" option if the study doesn't already have an "ALL" cancer type
-  const cancerTypes = cancers.some((c) => c.label === 'ALL')
-    ? cancers
-    : [{ label: 'All', value: '' }].concat(cancers);
+export function getCancerTypeOptions(cancerList) {
+  const cancers = cancerList?.filter((c) => c.value !== '*ALL') || [];
+  return [{ label: 'All', value: '' }].concat(cancers);
+}
+
+export default function TreeLeafForm({
+  isUser,
+  combined = false,
+  form,
+  onChange,
+  attributes,
+  cancers,
+  showCancer = !isUser,
+}) {
+  const cancerTypes = getCancerTypeOptions(cancers);
   const selectedCancer =
     cancerTypes.find((c) => c.value === form.cancer) ?? cancerTypes[0];
-  const leafColorOptions = isUser ? userColorOptions : colorOptions;
+  const leafColorOptions = isUser
+    ? userColorOptions
+    : combined
+    ? combinedColorOptions
+    : colorOptions;
 
   function handleSearch(e) {
     onChange({ searchSamples: e });
@@ -37,7 +52,7 @@ export default function TreeLeafForm({ isUser, form, onChange, attributes }) {
   return (
     <Form>
       <Row>
-        {!isUser && (
+        {showCancer && (
           <Col md="auto">
             <Form.Group controlId="cancerType" className="mb-3">
               <Form.Label>Cancer Type</Form.Label>

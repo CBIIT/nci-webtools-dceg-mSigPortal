@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import archiver from 'archiver';
+import { stringify } from 'csv-stringify/sync';
 import rWrapper from 'r-wrapper';
 import { parseCSV } from '../general.js';
 import { getExposureData, getSignatureData } from '../../query.js';
@@ -151,17 +152,18 @@ async function getResultsFiles(resultsPath, id = '') {
     statistics = fs.readFileSync(statisticsPath, 'utf8');
   if (fs.existsSync(downloadsPath)) {
     downloads = fs
-      .readdirSync(downloadsPath)
-      .filter((file) => file.endsWith('.zip'))
-      .map((file) => file);
+      .readdirSync(downloadsPath, { withFileTypes: true })
+      .filter((file) => file.isFile() && file.name.endsWith('.zip'))
+      .map((file) => file.name);
   }
-  if (fs.existsSync(path.join(downloadsPath, 'vcf_files_zip'))) {
+  const vcfPath = path.join(downloadsPath, 'vcf_files_zip');
+  if (fs.existsSync(vcfPath)) {
     downloads = [
       ...downloads,
       ...fs
-        .readdirSync(path.join(downloadsPath, 'vcf_files_zip'))
-        .filter((file) => file.endsWith('.zip'))
-        .map((file) => path.join('vcf_files_zip', file)),
+        .readdirSync(vcfPath, { withFileTypes: true })
+        .filter((file) => file.isFile() && file.name.endsWith('.zip'))
+        .map((file) => `vcf_files_zip/${file.name}`),
     ];
   }
   // convert to relative paths
@@ -175,18 +177,24 @@ async function getResultsFiles(resultsPath, id = '') {
   };
 }
 
+function profilerOutputDirectory(id) {
+  const directory = resolveWithin(env.OUTPUT_FOLDER, id, 'profilerExtraction', 'output');
+  return fs.existsSync(directory) ? directory : null;
+}
+
 async function getResults(req, res, next) {
   const { logger } = req.app.locals;
   const { id } = req.body;
   if (!isValidId(id)) return res.status(400).json('Invalid ID');
   logger.info(`/getResults: Retrieving Results for ${id}`);
-  const userResults = resolveWithin(env.OUTPUT_FOLDER, id, 'results');
-  if (fs.existsSync(path.join(userResults, 'svg_files_list.txt'))) {
-    res.json(await getResultsFiles(userResults, id));
-  } else {
-    logger.info('/getResults: Results not found');
-    res.status(500).json('Results not found');
+  try {
+    const output = profilerOutputDirectory(id);
+    if (output) return res.json(await getResultsFiles(path.dirname(output), id));
+  } catch (error) {
+    return next(error);
   }
+  logger.info('/getResults: Results not found');
+  return res.status(404).json('Results not found');
 }
 async function wrapper(fn, args) {
   return await JSON.parse(await r('services/R/visualizeWrapper.R', fn, args));
@@ -233,99 +241,192 @@ async function visualizationWrapper(req, res, next) {
   }
 }
 
-function visualizationDownload(req, res, next) {
-  // const { logger } = req.app.locals;
-  // logger.info(
-  //   `/visualization/download: id:${req.query.id} file:${req.query.file}`
-  // );
-  // const file = path.resolve(
-  //   path.join(
-  //     config.results.folder,
-  //     req.query.id,
-  //     'results/output',
-  //     req.query.file
-  //   )
-  // );
-  // if (file.indexOf(path.resolve(config.results.folder)) == 0) {
-  //   res.download(file);
-  // } else {
-  //   logger.info('traversal error');
-  res.status(500).end('Not found');
-  // }
+async function visualizationDownload(req, res, next) {
+  const { id, file } = req.query;
+  if (!isValidId(id) || typeof file !== 'string') {
+    return res.status(400).end('Invalid download');
+  }
+  const parts = file.split('/');
+  if (
+    (parts.length !== 1 && (parts.length !== 2 || parts[0] !== 'vcf_files_zip')) ||
+    !parts[parts.length - 1].endsWith('.zip') ||
+    parts.some((part) => !part || part === '.' || part === '..' || part.includes('\\') || part.includes('\0'))
+  ) {
+    return res.status(400).end('Invalid download');
+  }
+  try {
+    const output = profilerOutputDirectory(id);
+    const target = output && resolveWithin(output, ...parts);
+    if (!target || !fs.existsSync(target)) return res.status(404).end('Not found');
+    return res.download(parts.join('/'), path.basename(target), { root: output }, (error) => {
+      if (error && !res.headersSent) next(error);
+      else if (error) res.destroy(error);
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
 
-// Generate public data files for download
+function publicMatrixQuery(connection, { study, cancerType, experimentalStrategy }) {
+  const query = connection('seqmatrix').where({ study, strategy: experimentalStrategy });
+  if (cancerType !== '*ALL' && cancerType !== 'PanCancer') query.where({ cancer: cancerType });
+  return query;
+}
+
+async function buildPublicMatrix(connection, args, profile, matrix, batchSize = 50000) {
+  const samples = new Map();
+  const sampleCancers = new Map();
+  const mutations = new Map();
+  let lastId = 0;
+  let rows;
+  do {
+    rows = await publicMatrixQuery(connection, args)
+      .select('id', 'sample', 'cancer', 'mutationType', 'mutations')
+      .where({ profile, matrix })
+      .andWhere('id', '>', lastId)
+      .orderBy('id')
+      .limit(batchSize);
+    for (const row of rows) {
+      const sampleKey = JSON.stringify([row.cancer, row.sample]);
+      samples.set(sampleKey, { sample: row.sample, cancer: row.cancer });
+      if (!sampleCancers.has(row.sample)) sampleCancers.set(row.sample, new Set());
+      sampleCancers.get(row.sample).add(row.cancer);
+      if (!mutations.has(row.mutationType)) mutations.set(row.mutationType, new Map());
+      const values = mutations.get(row.mutationType);
+      if (values.has(sampleKey)) throw new Error('Duplicate public matrix entries');
+      values.set(sampleKey, row.mutations);
+      lastId = row.id;
+    }
+  } while (rows.length === batchSize);
+
+  const sampleKeys = [...samples.keys()];
+  const names = sampleKeys.map((key) => {
+    const { sample, cancer } = samples.get(key);
+    return sampleCancers.get(sample).size > 1 ? `${args.study}_${cancer}_${sample}` : sample;
+  });
+  if (new Set(names).size !== names.length) throw new Error('Public sample names are ambiguous');
+  return stringify(
+    [
+      ['MutationType', ...names],
+      ...[...mutations].map(([mutationType, values]) => [
+        mutationType,
+        ...sampleKeys.map((key) => values.get(key) ?? ''),
+      ]),
+    ],
+    { delimiter: '\t' }
+  );
+}
+
+function appendArchiveEntry(archive, res, contents, name) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      archive.off('entry', onEntry);
+      archive.off('error', onError);
+      res.off('close', onClose);
+    };
+    const onEntry = () => { cleanup(); resolve(true); };
+    const onError = (error) => { cleanup(); reject(error); };
+    const onClose = () => { cleanup(); resolve(false); };
+    archive.once('entry', onEntry);
+    archive.once('error', onError);
+    res.once('close', onClose);
+    archive.append(contents, { name });
+  });
+}
+
 async function visualizationDownloadPublic(req, res, next) {
-  // logger.info(`/visualization/downloadPublic`);
-  // const { id, ...args } = req.body.args;
-  // const { study, cancerType, experimentalStrategy } = args;
-  // const savePath = path.join(
-  //   config.results.folder,
-  //   id,
-  //   `results/msigportal-${study}-${cancerType}-${experimentalStrategy}`
-  // );
-  // // config info for R functions
-  // const rConfig = {
-  //   prefix: env.DATA_BUCKET_PREFIX,
-  //   bucket: env.DATA_BUCKET,
-  //   wd: path.resolve(env.OUTPUT_FOLDER),
-  // };
-  // try {
-  //   await r('services/R/visualizeWrapper.R', 'downloadPublicData', {
-  //     args,
-  //     config: { ...rConfig, savePath },
-  //   });
-  //   const file = path.resolve(
-  //     path.join(
-  //       config.results.folder,
-  //       id,
-  //       `results/msigportal-${study}-${cancerType}-${experimentalStrategy}.tar.gz`
-  //     )
-  //   );
-  //   if (file.indexOf(path.resolve(config.results.folder)) == 0) {
-  //     res.download(file);
-  //   } else {
-  //     logger.error('visualizationDownloadPublic failed');
-  res.status(500).end('Not found');
-  //   }
-  // } catch (err) {
-  //   logger.error(err);
-  //   res.status(500).json(err.message);
-  //   next(err);
-  // }
+  const args = req.body?.args;
+  if (!args || !['study', 'cancerType', 'experimentalStrategy'].every(
+    (key) => typeof args[key] === 'string' && args[key].trim().length > 0
+  )) return res.status(400).end('Invalid public selection');
+  const connection = req.app.locals.connection;
+  let archive;
+  let failed = false;
+  const fail = (error) => {
+    if (failed || res.destroyed) return;
+    failed = true;
+    if (archive) archive.abort();
+    if (res.headersSent) res.destroy(error);
+    else next(error);
+  };
+  try {
+    const profiles = await publicMatrixQuery(connection, args)
+      .distinct('profile', 'matrix')
+      .orderBy('profile')
+      .orderBy('matrix');
+    if (!profiles.length) return res.status(404).end('Public data not found');
+    archive = archiver('tar', { gzip: true, gzipOptions: { level: 6 } });
+    archive.on('error', fail);
+    res.on('close', () => {
+      if (!res.writableFinished) archive.abort();
+    });
+    res.attachment('visualization-matrices.tar.gz');
+    archive.pipe(res);
+    const names = new Set();
+    for (const { profile, matrix } of profiles) {
+      if (res.destroyed) return;
+      const filename = `${String(profile).replace(/[^A-Za-z0-9_-]/g, '_')}${matrix}.txt`;
+      if (names.has(filename) || !/^[A-Za-z0-9_-]+\.txt$/.test(filename)) {
+        throw new Error('Invalid public matrix name');
+      }
+      names.add(filename);
+      const contents = await buildPublicMatrix(connection, args, profile, matrix);
+      if (res.destroyed) return;
+      if (!(await appendArchiveEntry(archive, res, contents, filename))) return;
+    }
+    await archive.finalize();
+  } catch (error) {
+    fail(error);
+  }
 }
 
 async function downloadWorkspace(req, res, next) {
   const { logger } = req.app.locals;
   logger.info(`/visualization/downloadWorkspace`);
-  const { state, id } = req.body;
-  if (!isValidId(id)) return res.status(400).json('Invalid ID');
-  const session = resolveWithin(env.OUTPUT_FOLDER, id);
-  const archive = archiver('zip', {
-    zlib: { level: 6 }, // Sets the compression level.
-  });
-  if (fs.existsSync(session)) {
-    try {
-      await fs.promises.writeFile(
-        path.join(session, 'params.json'),
-        JSON.stringify(state)
-      );
-      archive.on('finish', function (error) {
-        return res.end();
-      });
-      archive
-        .directory(session, false)
-        .on('error', function (err) {
-          throw err;
-        })
-        .pipe(res);
-      archive.finalize();
-    } catch (err) {
-      next(err);
+  const { state, id, snapshot } = req.body;
+  if (!state || typeof state !== 'object' || Array.isArray(state)) {
+    return res.status(400).end('Invalid state');
+  }
+  const publicSnapshot = snapshot === true && !id && state.visualization?.main?.source === 'public';
+  if (!publicSnapshot && !isValidId(id)) return res.status(400).end('Invalid ID');
+  const session = publicSnapshot ? null : resolveWithin(env.OUTPUT_FOLDER, id);
+  try {
+    if (session && !(await fs.promises.lstat(session)).isDirectory()) {
+      return res.status(404).end('Not found');
     }
-  } else {
-    logger.info('traversal error');
-    res.status(500).end('Not found');
+    const safeState = state.visualization?.userForm
+      ? {
+          ...state,
+          visualization: {
+            ...state.visualization,
+            userForm: { ...state.visualization.userForm, email: '' },
+          },
+        }
+      : state;
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    let failed = false;
+    const fail = (error) => {
+      if (failed || res.destroyed) return;
+      failed = true;
+      archive.abort();
+      if (res.headersSent) res.destroy(error);
+      else next(error);
+    };
+    archive.on('error', fail);
+    res.on('close', () => {
+      if (!res.writableFinished) archive.abort();
+    });
+    res.attachment(snapshot ? 'visualization-snapshot.zip' : 'workspace.zip');
+    archive.pipe(res);
+    archive.append(JSON.stringify(safeState), { name: 'params.json' });
+    if (session) {
+      archive.directory(session, false, (entry) => entry.name === 'params.json' ? false : entry);
+    }
+    await archive.finalize().catch(fail);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return res.status(404).end('Not found');
+    if (res.headersSent) res.destroy(error);
+    else next(error);
   }
 }
 
@@ -334,6 +435,7 @@ async function getPublicTreeLeafData(req, res, next) {
     const { connection } = req.app.locals;
     let { study, strategy, cancer, signatureSetName, profile, matrix } =
       req.body;
+    const combine = Boolean(req.body.combine && req.body.userId);
     if (typeof study !== 'string' || !study) {
       return res.status(400).json('A study is required for public data');
     }
@@ -477,10 +579,18 @@ async function getPublicTreeLeafData(req, res, next) {
       .groupBy('b.cancer', 'b.sample');
 
     const [results, cosineSimilarityData] = await Promise.all([
-      wrapper('wrapper', {
-        fn: 'getTreeLeaf',
-        args: { exposureData, seqmatrixData },
-      }),
+      combine
+        ? getUserSeqmatrixData(req, req.body.userId, profile, matrix).then(
+            (userSeqmatrixData) =>
+              wrapper('wrapper', {
+                fn: 'getTreeLeafCombined',
+                args: { exposureData, seqmatrixData, userSeqmatrixData },
+              })
+          )
+        : wrapper('wrapper', {
+            fn: 'getTreeLeaf',
+            args: { exposureData, seqmatrixData },
+          }),
       cosineSimilarityQuery,
     ]);
 
@@ -495,6 +605,7 @@ async function getPublicTreeLeafData(req, res, next) {
     }
 
     for (let record of results.output?.attributes || []) {
+      if (record.Source === 'User') continue;
       record.Cosine_similarity = cosineSimilarityMap.get(record.Sample) || 0;
     }
 
@@ -505,6 +616,7 @@ async function getPublicTreeLeafData(req, res, next) {
       signatureSetName,
       profile,
       matrix,
+      combine,
     };
     const { hierarchy, attributes } = results.output || {};
     if (!hierarchy || !attributes) {
@@ -529,6 +641,22 @@ async function getPublicTreeLeafData(req, res, next) {
   }
 }
 
+async function getUserSeqmatrixData(req, userId, profile, matrix) {
+  const connection = req.app.locals.sqlite(userId, 'local');
+  const seqmatrixData = await connection
+    .select('*', connection.raw('profile || matrix as profileMatrix'))
+    .from('seqmatrix')
+    .where({ profile })
+    .andWhere(function () {
+      // matrix may be stored as integer or string depending on import path
+      this.where('matrix', matrix).orWhere('matrix', String(matrix));
+    });
+  if (!seqmatrixData?.length) {
+    throw new Error(`No SBS96 seqmatrix data found for user session ${userId}`);
+  }
+  return seqmatrixData;
+}
+
 async function getUserTreeLeafData(req, res, next) {
   const { logger } = req.app.locals;
   try {
@@ -537,28 +665,19 @@ async function getUserTreeLeafData(req, res, next) {
       throw new Error('Missing userId for user tree leaf data');
     }
 
-    const connection = req.app.locals.sqlite(userId, 'local');
-    const seqmatrixData = await connection
-      .select('*', connection.raw('profile || matrix as profileMatrix'))
-      .from('seqmatrix')
-      .where({ profile })
-      .andWhere(function () {
-        // matrix may be stored as integer or string depending on import path
-        this.where('matrix', matrix).orWhere('matrix', String(matrix));
-      });
+    const seqmatrixData = await getUserSeqmatrixData(
+      req,
+      userId,
+      profile,
+      matrix
+    );
 
     logger.info('[treeLeaf/user] request', {
       userId,
       profile,
       matrix,
-      rows: seqmatrixData?.length || 0,
+      rows: seqmatrixData.length,
     });
-
-    if (!seqmatrixData?.length) {
-      throw new Error(
-        `No SBS96 seqmatrix data found for user session ${userId}`
-      );
-    }
 
     const results = await wrapper('wrapper', {
       fn: 'getTreeLeafUser',
@@ -571,7 +690,6 @@ async function getUserTreeLeafData(req, res, next) {
         error: results.output.error || results.output.uncaughtError,
       });
       results.output.params = { userId, profile, matrix };
-      res.locals.skipCache = true;
       return res.json({ output: results.output });
     }
 
@@ -604,11 +722,15 @@ async function getUserTreeLeafData(req, res, next) {
   }
 }
 
-async function getTreeLeafData(req, res, next) {
+// user and combined results are not cached
+function routeUserTreeLeaf(req, res, next) {
+  if (req.body.combine && req.body.userId) {
+    return getPublicTreeLeafData(req, res, next);
+  }
   if (req.body.userId || req.body.source === 'user') {
     return getUserTreeLeafData(req, res, next);
   }
-  return getPublicTreeLeafData(req, res, next);
+  next();
 }
 
 const router = Router();
@@ -620,10 +742,11 @@ router.post('/visualization/downloadPublic', visualizationDownloadPublic);
 router.post('/downloadWorkspace', downloadWorkspace);
 router.post(
   '/treeLeaf',
+  routeUserTreeLeaf,
   createCacheMiddleware((req) =>
     [
       'treeLeaf',
-      req.body.userId || req.body.study,
+      req.body.study,
       req.body.strategy,
       req.body.cancer,
       req.body.signatureSetName,
@@ -631,7 +754,7 @@ router.post(
       req.body.matrix,
     ].join(':')
   ),
-  getTreeLeafData
+  getPublicTreeLeafData
 );
 
 export {
@@ -644,5 +767,6 @@ export {
   visualizationWrapper,
   visualizationDownload,
   visualizationDownloadPublic,
+  buildPublicMatrix,
   downloadWorkspace,
 };

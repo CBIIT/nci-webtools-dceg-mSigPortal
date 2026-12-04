@@ -17,6 +17,18 @@ import FormData from 'form-data';
 import { uploadDirectory } from './s3.js';
 import { importUserSession } from './importSignatures.js';
 
+// must match the argparse options in mSigPortal-SigProfilerExtractor.py
+const extractorOptions = new Set([
+  'input_type', 'output', 'input_data', 'reference_genome', 'opportunity_genome',
+  'context_type', 'exome', 'signature_database', 'cpu', 'gpu', 'batch_size',
+  'minimum_signatures', 'maximum_signatures', 'nmf_replicates', 'resample', 'seeds',
+  'matrix_normalization', 'nmf_init', 'precision', 'nmf_tolerance',
+  'min_nmf_iterations', 'max_nmf_iterations', 'nmf_test_conv', 'stability',
+  'min_stability', 'combined_stability', 'allow_stability_drop',
+  'make_decomposition_plots', 'collapse_to_SBS96', 'get_all_signature_matrices',
+  'export_probabilities',
+]);
+
 function parseCSV(filepath) {
   const file = createReadStream(filepath);
   return new Promise((resolve, reject) => {
@@ -226,16 +238,16 @@ export async function extraction(
     };
 
     const cliArgs = Object.entries(transformArgs)
-      .reduce((params, [key, value]) => [...params, `--${key} ${value}`], [])
-      .join(' ');
+      .filter(([key]) => extractorOptions.has(key))
+      .map(([key, value]) => `--${key}=${value}`);
 
     logger.info(`[${id}] Run extraction`);
     // PYTHON_BIN lets the image select a non-default interpreter (e.g. python3.13 on AL2023,
     // where /usr/bin/python3 must stay at the system version)
     await execa(
       env.PYTHON_BIN || 'python3',
-      ['services/python/mSigPortal-SigProfilerExtractor.py', cliArgs],
-      { shell: true, all: true }
+      ['services/python/mSigPortal-SigProfilerExtractor.py', ...cliArgs],
+      { all: true }
     )
       .pipeStdout(process.stdout)
       .pipeStderr(process.stderr)

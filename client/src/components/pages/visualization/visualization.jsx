@@ -92,10 +92,10 @@ export default function Visualization() {
     }
   }
 
-  // refresh job status every minute
+  // refresh job status every 15 seconds
   useEffect(() => {
     if (!id || isDone || refreshError) return;
-    const interval = setInterval(refreshState, 1000 * 60);
+    const interval = setInterval(refreshState, 1000 * 15);
     return () => clearInterval(interval);
   }, [id, isDone, refreshError, refreshState]);
   // switch to first tab when job is complete
@@ -149,18 +149,16 @@ export default function Visualization() {
       id: 'mutationalPattern',
       disabled: !completed,
     },
-
     source == 'user' && {
       name: 'Clustered Mutations Identification',
       id: 'cluster',
       disabled: !completed,
     },
-
-    // {
-    //   name: 'Download',
-    //   id: 'download',
-    //   disabled: !completed,
-    // },
+    {
+      name: 'Download',
+      id: 'download',
+      disabled: !completed,
+    },
   ];
 
   return (
