@@ -73,4 +73,7 @@ RUN mkdir -p /data/genomes ${GENOME_PATH} \
     && rm -rf ${GENOME_PATH} \
     && ln -sf /data/genomes ${GENOME_PATH}
 
+# Remove the flagged system Python 3.9 and its dependents (including dnf/yum) after all package installs.
+RUN dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=False remove python3 
+
 CMD ["./node_modules/.bin/pm2-runtime", "start", "pm2.config.json", "--only", "prod"]
