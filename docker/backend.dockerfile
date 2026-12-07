@@ -57,7 +57,9 @@ RUN Rscript install.R
 # install npm packages
 COPY server/package*.json /deploy/server/
 
-RUN npm install
+# the bundled npm CLI is removed afterwards (not needed at runtime; it carries flagged dependencies)
+RUN npm install \
+    && rm -rf /usr/lib/nodejs24/lib/node_modules/npm /usr/bin/npm* /usr/bin/npx*
 
 # copy the rest of the application
 COPY server .
@@ -71,4 +73,4 @@ RUN mkdir -p /data/genomes ${GENOME_PATH} \
     && rm -rf ${GENOME_PATH} \
     && ln -sf /data/genomes ${GENOME_PATH}
 
-CMD npm start
+CMD ["./node_modules/.bin/pm2-runtime", "start", "pm2.config.json", "--only", "prod"]

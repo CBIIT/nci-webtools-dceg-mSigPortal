@@ -54,6 +54,9 @@
   "devDependencies": {
     "prettier": "^2.8.8"
   },
+  "overrides": {
+    "sanitize-html": "^2.18.2"
+  },
   "prettier": {
     "singleQuote": true
   }
