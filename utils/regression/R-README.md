@@ -190,11 +190,25 @@ The default application directory for this suite is `/refitting-service`.
 Reports go to `data/regression/<label>/r-refitting/`.
 
 This suite sources the real `refitting.R`, loads its actual SATS dependencies,
-and checks missing-file and invalid-genome validation for both
-`run_sbs_refitting()` and `run_dbs_refitting()` (five checks total). It does not
-use model stubs or the unused backend wrapper's `/app/...` source path. These
-are service load/validation checks; full scientific fitting regression still
-requires representative MAF, genomic, clinical, and shared reference fixtures.
+and runs ten checks. It does not use model stubs or the unused backend wrapper's
+`/app/...` source path.
+
+- Load and validation: missing-file and invalid-genome errors for both
+  `run_sbs_refitting()` and `run_dbs_refitting()`.
+- Fitting on `r/fixtures/refitting/`: small public GENIE example inputs from
+  `client/public/assets/examples/refitting/` (filtered to the
+  `DFCI-ONCOPANEL-3` panel) plus the shared reference CSVs that production
+  reads from `/data/refitting`.
+  - SBS and DBS single-sample jobs. SATS before 1.0.10 failed these with
+    `attempt to set 'colnames' on an object with less than two dimensions`.
+  - A sample whose `CANCER_TYPE` is not in the cancer type dictionary is
+    skipped with a warning while the other samples are fitted.
+  - When no sample has a mapped `CANCER_TYPE`, SBS and DBS fail with
+    `No samples could be refitted ...`.
+
+The fitting checks assert which samples were fitted and that the output CSV was
+written. They do not compare activity values, because SATS activity estimates
+use random starts and vary slightly between runs.
 Numerical `--baseline` comparison is supported by the backend suite only.
 
 The harness's own assertion, snapshot, compressed-table, and command-construction

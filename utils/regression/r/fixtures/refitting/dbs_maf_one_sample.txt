@@ -1,0 +1,3 @@
+Chromosome	Start_Position	End_Position	Variant_Type	Reference_Allele	Tumor_Seq_Allele2	Tumor_Sample_Barcode
+17	29553630	29553631	DNP	TC	GT	GENIE-DFCI-000735-437254
+9	5563176	5563177	DNP	CC	AA	GENIE-DFCI-000735-437254
