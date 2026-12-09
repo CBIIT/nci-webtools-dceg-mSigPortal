@@ -1,4 +1,5 @@
 import { backfillReferenceSignatureStudy } from "./services/signatures.js";
+import { removeAggregateCancerRows } from "./services/cancers.js";
 import { clearResponseCache } from "./services/cache.js";
 
 export const sources = [
@@ -233,6 +234,8 @@ export const sources = [
   },
 
   backfillReferenceSignatureStudy,
+
+  removeAggregateCancerRows,
 
   {
     description: "Refresh materialized views",

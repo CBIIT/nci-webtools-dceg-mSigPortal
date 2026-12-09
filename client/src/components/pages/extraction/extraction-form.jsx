@@ -173,7 +173,7 @@ export default function ExtractionForm({ formLimits }) {
             value: e,
           })),
       ];
-      if (study.value == 'PCAWG' || study.value == 'TCGA') {
+      if (options.length > 1) {
         return [
           ...options,
           {

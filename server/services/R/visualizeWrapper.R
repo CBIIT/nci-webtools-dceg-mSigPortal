@@ -38,6 +38,12 @@ wrapper <- function(fn, args, config = list()) {
   )
 }
 
+# Whole-study files repeat samples under an aggregate "ALL" cancer in some studies; see database/README.md
+drop_aggregate_cancer_rows <- function(data) {
+  specific <- unique(data$Sample[data$Cancer_Type != "ALL"])
+  data[!(data$Cancer_Type == "ALL" & data$Sample %in% specific), ]
+}
+
 # load public seqmatrix data from S3
 # Returns list with either 'data' on success or 'error' on failure
 # PanCancer ("*ALL") loads the full study file across all cancer types; requires experimentalStrategy
@@ -47,7 +53,7 @@ load_public_seqmatrix_data <- function(study, cancerType, experimentalStrategy =
       return(list(error = paste0("Experimental strategy required for PanCancer data. Study: ", study)))
     }
     data <- s3load_as(paste0(config$prefix, "Seqmatrix/", study, "_", experimentalStrategy, "_seqmatrix_refdata.RData"), config$bucket)
-    return(list(data = data))
+    return(list(data = drop_aggregate_cancer_rows(data)))
   }
 
   # Build filter based on whether Dataset is provided
@@ -128,6 +134,7 @@ msigportal.getPublicData <- function(args, config) {
   if (args$cancerType == "PanCancer") {
     svgfiles_public <- svgfiles %>%
       filter(Study == args$study, Dataset == args$experimentalStrategy) %>%
+      drop_aggregate_cancer_rows() %>%
       select(-Study) %>%
       arrange(Sample)
   } else {
@@ -1139,9 +1146,14 @@ msigportal.getTreeLeaf <- function(args, config) {
 
   source("services/R/Sigvisualfunc.R")
 
-  seqmatrix_refdata <- args$seqmatrixData
-  exposure_refdata <- args$exposureData
+  data <- tree_leaf_public_data(args$seqmatrixData, args$exposureData)
+  hc <- hclust(dist(na.omit(unlist(data$matrix))), "ward.D")
 
+  return(list(hierarchy = as.radialNetwork(hc), attributes = data$attributes))
+}
+
+# Returns the per-sample SBS96 ratio matrix and leaf attributes for public data
+tree_leaf_public_data <- function(seqmatrix_refdata, exposure_refdata) {
   seqmatrix_refdata_ratio <- seqmatrix_refdata %>%
     group_by(sample, profileMatrix) %>%
     mutate(mutations = mutations / sum(mutations)) %>%
@@ -1199,10 +1211,7 @@ msigportal.getTreeLeaf <- function(args, config) {
     rename(Cancer_Type = cancer, Sample = sample, Mutations = mutations) %>%
     select(Sample, Cancer_Type, Dsig, Dmut, Mutations)
 
-  # determine the distance between samples
-  hc <- hclust(dist(na.omit(unlist(mdata0))), "ward.D")
-
-  return(list(hierarchy = as.radialNetwork(hc), attributes = mdatax))
+  list(matrix = mdata0, attributes = mdatax)
 }
 
 # Seqmatrix-only tree/leaf for user-uploaded data (no exposure/signature activities).
@@ -1214,8 +1223,43 @@ msigportal.getTreeLeafUser <- function(args, config) {
 
   source("services/R/Sigvisualfunc.R")
 
-  seqmatrix_refdata <- args$seqmatrixData
+  data <- tree_leaf_user_data(args$seqmatrixData)
+  hc <- hclust(dist(data$matrix), "ward.D")
 
+  return(list(hierarchy = as.radialNetwork(hc), attributes = data$attributes))
+}
+
+# Clusters user leaves together with public samples; user leaf keys are prefixed with "User@"
+msigportal.getTreeLeafCombined <- function(args, config) {
+  library(TreeAndLeaf)
+  library(igraph)
+  library(networkD3)
+
+  source("services/R/Sigvisualfunc.R")
+
+  public <- tree_leaf_public_data(args$seqmatrixData, args$exposureData)
+  user <- tree_leaf_user_data(args$userSeqmatrixData)
+
+  user$attributes$Sample <- paste0("User@", user$attributes$Sample)
+  rownames(user$matrix) <- paste0("User@", rownames(user$matrix))
+
+  mutationTypes <- intersect(colnames(public$matrix), colnames(user$matrix))
+  combined <- rbind(
+    na.omit(public$matrix[, mutationTypes, drop = FALSE]),
+    user$matrix[, mutationTypes, drop = FALSE]
+  )
+  attributes <- bind_rows(
+    public$attributes %>% mutate(Source = "Public"),
+    user$attributes %>% mutate(Source = "User")
+  )
+
+  hc <- hclust(dist(combined), "ward.D")
+
+  return(list(hierarchy = as.radialNetwork(hc), attributes = attributes))
+}
+
+# Returns the per-leaf SBS96 ratio matrix and leaf attributes for user data
+tree_leaf_user_data <- function(seqmatrix_refdata) {
   if (is.null(seqmatrix_refdata) || nrow(seqmatrix_refdata) == 0) {
     stop("No seqmatrix data provided")
   }
@@ -1279,7 +1323,5 @@ msigportal.getTreeLeafUser <- function(args, config) {
     rename(Sample = leafKey, SampleName = sample, Filter = filter, Mutations = mutations) %>%
     select(Sample, SampleName, Filter, Cancer_Type, Dmut, Mutations)
 
-  hc <- hclust(dist(mdata0), "ward.D")
-
-  return(list(hierarchy = as.radialNetwork(hc), attributes = mdatax))
+  list(matrix = mdata0, attributes = mdatax)
 }
