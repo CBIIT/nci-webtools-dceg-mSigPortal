@@ -57,7 +57,9 @@ RUN Rscript install.R
 # install npm packages
 COPY server/package*.json /deploy/server/
 
-RUN npm install
+# the bundled npm CLI is removed afterwards (not needed at runtime; it carries flagged dependencies)
+RUN npm install \
+    && rm -rf /usr/lib/nodejs24/lib/node_modules/npm /usr/bin/npm* /usr/bin/npx*
 
 # copy the rest of the application
 COPY server .
@@ -71,4 +73,13 @@ RUN mkdir -p /data/genomes ${GENOME_PATH} \
     && rm -rf ${GENOME_PATH} \
     && ln -sf /data/genomes ${GENOME_PATH}
 
-CMD npm start
+# Remove the flagged system Python 3.9 and its dependents (including dnf/yum) after all package installs.
+# The bcftools rpm requires /usr/bin/python3 only for plot-vcfstats, so it is reinstalled without deps;
+# SigProfilerClusters needs the bcftools binary.
+RUN dnf download --destdir /tmp/rpms bcftools \
+    && dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=False remove python3 \
+    && rpm -i --nodeps /tmp/rpms/bcftools-*.rpm \
+    && rm -rf /tmp/rpms \
+    && bcftools --version
+
+CMD ["./node_modules/.bin/pm2-runtime", "start", "pm2.config.json", "--only", "prod"]

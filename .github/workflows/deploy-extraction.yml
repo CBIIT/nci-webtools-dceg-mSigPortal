@@ -16,6 +16,11 @@ on:
           - qa
           - stage
           - prod
+      no-cache:
+        description: "Build without cache"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   deploy-extraction:
@@ -154,6 +159,7 @@ jobs:
           file: docker/extraction-batch.dockerfile
           pull: true
           push: true
+          no-cache: ${{ inputs.no-cache }}
           tags: |
             ${{ env.BATCH_EXTRACTION_IMAGE }}
             ${{ env.BATCH_EXTRACTION_IMAGE_LATEST }}

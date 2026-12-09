@@ -34,7 +34,9 @@ RUN python3.13 -m pip install --no-cache-dir -e 'git+https://github.com/xtmgah/S
 # genInstall.install('mm10', rsync=False, bash=True)"
 
 COPY extraction-service/package*.json /deploy/app/
-RUN npm install
+
+RUN npm install \
+    && rm -rf /usr/lib/nodejs24/lib/node_modules/npm /usr/bin/npm* /usr/bin/npx*
 
 # copy the rest of the application
 COPY extraction-service /deploy/app/
@@ -56,4 +58,4 @@ RUN python3.13 -m pip install --no-cache-dir --upgrade "setuptools>=84.1.0,<85" 
     python3 \
     python3.13-pip
 
-CMD npm run start
+CMD ["node", "--env-file=.env", "worker.js"]

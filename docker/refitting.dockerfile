@@ -20,7 +20,9 @@ RUN Rscript install.R
 
 COPY refitting-service/package.json refitting-service/package-lock.json ./
 
-RUN npm install
+# the bundled npm CLI is removed afterwards (not needed at runtime; it carries flagged dependencies)
+RUN npm install \
+    && rm -rf /usr/lib/nodejs24/lib/node_modules/npm /usr/bin/npm* /usr/bin/npx*
 
 COPY refitting-service .
 
@@ -32,4 +34,4 @@ RUN dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=Fa
 
 EXPOSE 8334
 
-CMD npm run start
+CMD ["node", "--env-file=.env", "worker.js"]
