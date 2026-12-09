@@ -20,7 +20,7 @@
     "@aws-sdk/client-ecs": "^3.1126.0",
     "@aws-sdk/client-s3": "^3.1126.0",
     "@aws-sdk/credential-providers": "^3.1126.0",
-    "archiver": "^6.0.2",
+    "archiver": "^8.0.0",
     "axios": "^1.20.0",
     "better-sqlite3": "^12.11.1",
     "compression": "^1.8.1",
