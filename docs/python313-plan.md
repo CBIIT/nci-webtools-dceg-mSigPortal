@@ -2,7 +2,7 @@
 
 ## Context
 
-Revision of the approved plan at `~/.claude/plans/i-need-to-upgrade-staged-snail.md`. The package-to-feature map and the regression harness (`utils/regression/`) are done. Baselines have not been captured yet. This revision adds the user's new requirements for the package upgrade phase:
+Revision of the approved plan at `~/.claude/plans/i-need-to-upgrade-staged-snail.md`. The package-to-feature map and the regression harness (`server/tests/regression/`) are done. Baselines have not been captured yet. This revision adds the user's new requirements for the package upgrade phase:
 
 1. Each xtmgah fork is upgraded by its own sub-agent, using the upstream repo as the reference for how numpy 2 / pandas 2 / matplotlib 3.9+ / Python 3.13 issues were fixed.
 2. Every custom change in the fork (the delta against the upstream version it was cut from) is identified first and preserved.
@@ -56,13 +56,13 @@ Each sub-agent is launched with `Agent(subagent_type="general-purpose", model="f
    - `docker/extraction-batch.dockerfile`: base `nvidia/cuda:12.6.3-runtime-amzn2023` (or 12.8.2/12.9.2 depending on the Batch host driver); python3.13 packages; `torch>=2.5` from the matching cu12x index; Extractor from `@python313`; `SigProfilerAssignment` and `sigProfilerPlotting` versions chosen by the Extractor sub-agent; fix `LD_LIBRARY_PATH` to `python3.13/site-packages/nvidia/...`; recheck `GENOME_PATH`.
    - Node spawns: add `PYTHON_BIN` env (default `python3`) read at [profilerExtraction.js:111](server/services/api/visualization/profilerExtraction.js:111) and [extraction.js:233](extraction-service/services/extraction.js:233); Dockerfiles set `PYTHON_BIN=python3.13`.
 2. **Scripts** (local gitignored copies; user syncs to the private repo): no changes expected; any fix found by regression lands in `server/services/python/` and the matching `extraction-service/` copy. Delete the stale unused `extraction-service/services/python/mSigPortal_Profiler_Extraction.py`.
-3. **Regression harness**: update `utils/regression/README.md` and `cases.json` to source signature tables from `packages/SigProfilerExtractor/Reference_Signatures/GRCh37/` (copy step in `run_cases.py`), keeping psql as the alternative.
+3. **Regression harness**: update `server/tests/regression/README.md` and `cases.json` to source signature tables from `packages/SigProfilerExtractor/Reference_Signatures/GRCh37/` (copy step in `run_cases.py`), keeping psql as the alternative.
 4. **Docs**: `docs/python313-upgrade.md` as the index: goals, decisions, per-package links, Dockerfile diffs, how to run the regression suite, results table filled in after the user runs it, and a push checklist.
 5. **Push**: after the user runs `gh auth login` (or confirms the keychain credential), push `python313` in the four fork repos, then push the msigportal branch. Dockerfile builds depend on the fork branches being on GitHub.
 
 ## Verification
 
 1. Per package: sub-agent smoke tests above in a 3.13 venv (or 3.12 + numpy 2 fallback, stated in the doc).
-2. User captures baselines on current images (commands in `utils/regression/README.md`), then builds the `python313` images and runs `run_cases.py ... --label candidate` and `compare.py`. Expected: matrices/tables `identical` or `tolerated`; images `visual`; logs with deprecation counts but no new tracebacks.
+2. User captures baselines on current images (commands in `server/tests/regression/README.md`), then builds the `python313` images and runs `run_cases.py ... --label candidate` and `compare.py`. Expected: matrices/tables `identical` or `tolerated`; images `visual`; logs with deprecation counts but no new tracebacks.
 3. Deploy to dev tier; one UI run each of Visualization upload (vcf with Cluster, catalog_tsv) and Extraction SBS96 end to end, including the auto-created Exploration sessions.
 4. Results recorded in `docs/python313-upgrade.md` before promotion.

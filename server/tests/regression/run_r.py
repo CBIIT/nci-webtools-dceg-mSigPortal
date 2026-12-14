@@ -8,7 +8,7 @@ import sys
 import uuid
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent.parent
+REPO = HERE.parents[2]
 
 
 def command(args, output):

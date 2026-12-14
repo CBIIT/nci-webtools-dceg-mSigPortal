@@ -17,9 +17,11 @@ class Commands(unittest.TestCase):
     def test_image_runs_offline_and_mounts_only_tests_and_reports(self):
         cmd = run_r.command(self.args(), Path("/tmp/path with spaces"))
         self.assertEqual(cmd[:6], ["docker", "run", "--rm", "--network", "none", "--entrypoint"])
-        self.assertIn("/tmp/path with spaces:/regression", cmd)
-        self.assertIn(f"{run_r.HERE / 'r'}:/opt/msigportal-r-regression:ro", cmd)
-        self.assertFalse(any(str(run_r.REPO / "server") in arg for arg in cmd))
+        mounts = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--volume"]
+        self.assertEqual(mounts, [
+            f"{run_r.HERE / 'r'}:/opt/msigportal-r-regression:ro",
+            "/tmp/path with spaces:/regression",
+        ])
 
     def test_compose_does_not_start_dependencies(self):
         cmd = run_r.command(self.args(image=None), Path("/tmp/reports"))
