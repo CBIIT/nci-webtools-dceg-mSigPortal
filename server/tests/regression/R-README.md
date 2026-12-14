@@ -9,7 +9,7 @@ Docker.
 From the repository root, after the backend finishes building:
 
 ```sh
-python3 utils/regression/run_r.py --label r-candidate
+python3 server/tests/regression/run_r.py --label r-candidate
 ```
 
 This uses `docker compose run --rm --no-deps backend` and the existing Compose
@@ -17,7 +17,7 @@ configuration. To select a tagged image, avoid Compose's environment-file
 requirement, and disable container networking:
 
 ```sh
-python3 utils/regression/run_r.py \
+python3 server/tests/regression/run_r.py \
   --label r-candidate --image msigportal-backend:latest
 ```
 
@@ -29,7 +29,7 @@ container, share its R process, or start its normal entrypoint.
 To use packages installed manually in an existing container, select it explicitly:
 
 ```sh
-python3 utils/regression/run_r.py --label r-live --container msigportal-backend-1
+python3 server/tests/regression/run_r.py --label r-live --container msigportal-backend-1
 ```
 
 This copies the harness into a unique `/tmp` directory, executes fresh R
@@ -96,10 +96,10 @@ table changes across dependency upgrades, run the same harness on a trusted old
 image, then the new image:
 
 ```sh
-python3 utils/regression/run_r.py \
+python3 server/tests/regression/run_r.py \
   --label r-baseline --image msigportal-backend:before-upgrade
 
-python3 utils/regression/run_r.py \
+python3 server/tests/regression/run_r.py \
   --label r-candidate --image msigportal-backend:after-upgrade \
   --baseline data/regression/r-baseline/r
 ```
@@ -138,18 +138,18 @@ it is not a full-suite pass.
 
 ```sh
 # List registered cases.
-python3 utils/regression/run_r.py --label r-list --image msigportal-backend:latest --list
+python3 server/tests/regression/run_r.py --label r-list --image msigportal-backend:latest --list
 
 # Reproduce the original Landscape path, including its edge cases.
-python3 utils/regression/run_r.py --label r-landscape --image msigportal-backend:latest \
+python3 server/tests/regression/run_r.py --label r-landscape --image msigportal-backend:latest \
   --case 'explorationWrapper[.]msigportal[.]msLandscape'
 
 # Association cases, including grouped statistics and regression.
-python3 utils/regression/run_r.py --label r-association --image msigportal-backend:latest \
+python3 server/tests/regression/run_r.py --label r-association --image msigportal-backend:latest \
   --case 'associationWrapper|mSigPortal_associaiton'
 ```
 
-For a shell already inside a backend container, mount this directory at
+For a shell already inside a backend container, mount the `r/` subdirectory at
 `/opt/msigportal-r-regression` and a writable output directory, then run:
 
 ```sh
@@ -181,7 +181,7 @@ so they can be reviewed and applied to the separately managed R script.
 ## Separate refitting-service preflight
 
 ```sh
-python3 utils/regression/run_r.py --suite refitting \
+python3 server/tests/regression/run_r.py --suite refitting \
   --label refitting-candidate --image msigportal-refitting:latest
 ```
 
@@ -190,17 +190,31 @@ The default application directory for this suite is `/refitting-service`.
 Reports go to `data/regression/<label>/r-refitting/`.
 
 This suite sources the real `refitting.R`, loads its actual SATS dependencies,
-and checks missing-file and invalid-genome validation for both
-`run_sbs_refitting()` and `run_dbs_refitting()` (five checks total). It does not
-use model stubs or the unused backend wrapper's `/app/...` source path. These
-are service load/validation checks; full scientific fitting regression still
-requires representative MAF, genomic, clinical, and shared reference fixtures.
+and runs ten checks. It does not use model stubs or the unused backend wrapper's
+`/app/...` source path.
+
+- Load and validation: missing-file and invalid-genome errors for both
+  `run_sbs_refitting()` and `run_dbs_refitting()`.
+- Fitting on `r/fixtures/refitting/`: small public GENIE example inputs from
+  `client/public/assets/examples/refitting/` (filtered to the
+  `DFCI-ONCOPANEL-3` panel) plus the shared reference CSVs that production
+  reads from `/data/refitting`.
+  - SBS and DBS single-sample jobs. SATS before 1.0.10 failed these with
+    `attempt to set 'colnames' on an object with less than two dimensions`.
+  - A sample whose `CANCER_TYPE` is not in the cancer type dictionary is
+    skipped with a warning while the other samples are fitted.
+  - When no sample has a mapped `CANCER_TYPE`, SBS and DBS fail with
+    `No samples could be refitted ...`.
+
+The fitting checks assert which samples were fitted and that the output CSV was
+written. They do not compare activity values, because SATS activity estimates
+use random starts and vary slightly between runs.
 Numerical `--baseline` comparison is supported by the backend suite only.
 
 The harness's own assertion, snapshot, compressed-table, and command-construction
 checks run without Docker or the plotting packages:
 
 ```sh
-Rscript --vanilla utils/regression/r/self_test.R
-python3 -m unittest discover -s utils/regression -p test_run_r.py
+Rscript --vanilla server/tests/regression/r/self_test.R
+python3 -m unittest discover -s server/tests/regression -p test_run_r.py
 ```

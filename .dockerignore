@@ -8,3 +8,4 @@
 **/renv/library/
 **/renv/staging/
 /data
+/server/tests/regression/

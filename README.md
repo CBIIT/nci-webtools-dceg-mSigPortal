@@ -30,3 +30,9 @@ cd client
 npm start
 # Client runs on port 3000 by default
 ```
+
+### Server tests
+
+From the repository root, run the Node API tests with `npm --prefix server test`.
+For Docker-based suites, see the [R backend and refitting tests](server/tests/regression/R-README.md)
+and the [Python profiler and extraction tests](server/tests/regression/README.md).

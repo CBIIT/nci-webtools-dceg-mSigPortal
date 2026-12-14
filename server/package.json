@@ -10,7 +10,7 @@
     "start-queue-worker": "node --env-file=.env queue-worker.js",
     "start-extraction-worker": "node --env-file=.env extraction-worker.js",
     "build": "npm run format",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
     "format": "prettier --write \"**/*.{js,json}\""
   },
   "author": "",
