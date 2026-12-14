@@ -74,6 +74,12 @@ RUN mkdir -p /data/genomes ${GENOME_PATH} \
     && ln -sf /data/genomes ${GENOME_PATH}
 
 # Remove the flagged system Python 3.9 and its dependents (including dnf/yum) after all package installs.
-RUN dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=False remove python3 
+# The bcftools rpm requires /usr/bin/python3 only for plot-vcfstats, so it is reinstalled without deps;
+# SigProfilerClusters needs the bcftools binary.
+RUN dnf download --destdir /tmp/rpms bcftools \
+    && dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=False remove python3 \
+    && rpm -i --nodeps /tmp/rpms/bcftools-*.rpm \
+    && rm -rf /tmp/rpms \
+    && bcftools --version
 
 CMD ["./node_modules/.bin/pm2-runtime", "start", "pm2.config.json", "--only", "prod"]
