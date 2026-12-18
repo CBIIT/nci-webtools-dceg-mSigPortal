@@ -46,6 +46,8 @@ containerDefinitions:
         value: "${APP}"
       - name: APP_TIER
         value: "${TIER}"
+      - name: PGSSLMODE
+        value: "verify-full"
     secrets:
       - name: DATA_BUCKET
         valueFrom: "/analysistools/${TIER}/${APP}/data_bucket"
