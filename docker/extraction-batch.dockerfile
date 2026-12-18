@@ -11,6 +11,14 @@ RUN dnf -y --releasever=latest update \
     && dnf clean all
 
 
+# RDS CA bundle so node-postgres can verify the database certificate (TLS is enabled by PGSSLMODE)
+RUN mkdir -p /opt/certs && \
+    curl -fsSL --retry 3 \
+      https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem \
+      -o /opt/certs/rds.pem && \
+    test -s /opt/certs/rds.pem && chmod 0644 /opt/certs/rds.pem
+ENV NODE_EXTRA_CA_CERTS=/opt/certs/rds.pem
+
 RUN mkdir -p /deploy/app /deploy/logs
 WORKDIR /deploy/app
 
