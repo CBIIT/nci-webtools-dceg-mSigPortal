@@ -56,7 +56,8 @@
   },
   "overrides": {
     "sanitize-html": "^2.18.2",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "readdir-glob": "^4.0.0"
   },
   "prettier": {
     "singleQuote": true
