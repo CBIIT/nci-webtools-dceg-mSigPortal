@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import archiver from 'archiver';
+import { TarArchive, ZipArchive } from 'archiver';
 import { stringify } from 'csv-stringify/sync';
 import rWrapper from 'r-wrapper';
 import { parseCSV } from '../general.js';
@@ -355,7 +355,7 @@ async function visualizationDownloadPublic(req, res, next) {
       .orderBy('profile')
       .orderBy('matrix');
     if (!profiles.length) return res.status(404).end('Public data not found');
-    archive = archiver('tar', { gzip: true, gzipOptions: { level: 6 } });
+    archive = new TarArchive({ gzip: true, gzipOptions: { level: 6 } });
     archive.on('error', fail);
     res.on('close', () => {
       if (!res.writableFinished) archive.abort();
@@ -403,7 +403,7 @@ async function downloadWorkspace(req, res, next) {
           },
         }
       : state;
-    const archive = archiver('zip', { zlib: { level: 6 } });
+    const archive = new ZipArchive({ zlib: { level: 6 } });
     let failed = false;
     const fail = (error) => {
       if (failed || res.destroyed) return;

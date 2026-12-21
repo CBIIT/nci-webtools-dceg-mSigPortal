@@ -6,7 +6,7 @@ import { validate } from 'uuid';
 import Papa from 'papaparse';
 import rWrapper from 'r-wrapper';
 import { Router } from 'express';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import {
   mkdirs,
   resolveWithin,
@@ -163,7 +163,7 @@ export async function downloadOutput(req, res, next) {
   if (!fs.existsSync(output))
     return res.status(500).json(`${id} does not exist`);
 
-  const archive = archiver('zip', { zlib: { level: 6 } });
+  const archive = new ZipArchive({ zlib: { level: 6 } });
   res.attachment(`${id}.zip`);
   archive.directory(output, false).pipe(res);
   archive.finalize();
