@@ -60,7 +60,12 @@ COPY server/install.R .
 COPY server/r-packages .
 
 RUN mkdir -p /root/.R && echo "CXX11STD = -std=gnu++14" >> /root/.R/Makevars
-RUN Rscript install.R
+# RedeR (a TreeAndLeaf dependency) bundles a Java desktop app whose jar carries a flagged xmlrpc library.
+# The image has no Java runtime and only TreeAndLeaf's R functions are used, so the jar is removed;
+# the last command fails the build if TreeAndLeaf stops working without it.
+RUN Rscript install.R \
+    && rm -rf "$(Rscript -e 'cat(system.file("java", package = "RedeR"))')" \
+    && Rscript -e 'library(TreeAndLeaf); stopifnot(inherits(treeAndLeaf(hclust(dist(USArrests))), "igraph"))'
 
 # install npm packages
 COPY server/package*.json /deploy/server/
