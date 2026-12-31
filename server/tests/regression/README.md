@@ -73,7 +73,7 @@ docker compose build backend
 ```
 
 ```bash
-python3 utils/regression/run_cases.py profiler --label baseline --all
+python3 server/tests/regression/run_cases.py profiler --label baseline --all
 ```
 
 Drop `--all` to skip the two Cluster cases while iterating. After the Dockerfile upgrade, rebuild and run
@@ -82,7 +82,7 @@ the same command with `--label candidate`. To keep both images side by side, tag
 
 ```bash
 docker build -t msigportal-backend:py313 -f docker/backend.dockerfile .
-python3 utils/regression/run_cases.py profiler --label candidate --all --image msigportal-backend:py313
+python3 server/tests/regression/run_cases.py profiler --label candidate --all --image msigportal-backend:py313
 ```
 
 `run_cases.py` runs `${PYTHON_BIN:-python3}` inside the container, so the py3.13 images (which set
@@ -108,14 +108,14 @@ psql "$DATABASE_URL" -c "\copy (select \"signatureName\",\"mutationType\",contri
 ```
 
 ```bash
-python3 utils/regression/run_cases.py pivot-signatures sig_SBS96_long.tsv data/regression/inputs/signature_SBS96.tsv
+python3 server/tests/regression/run_cases.py pivot-signatures sig_SBS96_long.tsv data/regression/inputs/signature_SBS96.tsv
 ```
 
 Repeat for `COSMIC_v3.3_Signatures_GRCh37_DBS78` → `signature_DBS78.tsv` and
 `COSMIC_v3.3_Signatures_GRCh37_ID83` → `signature_ID83.tsv`. Then:
 
 ```bash
-python3 utils/regression/run_cases.py extractor --label baseline --image msigportal-extraction:py39
+python3 server/tests/regression/run_cases.py extractor --label baseline --image msigportal-extraction:py39
 ```
 
 On a GPU host add `--include-tags gpu --gpus all`.
@@ -123,7 +123,7 @@ On a GPU host add `--include-tags gpu --gpus all`.
 ### Compare
 
 ```bash
-python3 utils/regression/compare.py data/regression/baseline data/regression/candidate --json data/regression/report.json
+python3 server/tests/regression/compare.py data/regression/baseline data/regression/candidate --json data/regression/report.json
 ```
 
 Verdicts per file: `identical`, `tolerated` (numeric within 1e-6 relative, or ordering only), `visual`

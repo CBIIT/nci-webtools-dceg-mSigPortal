@@ -5,16 +5,16 @@ Stdlib only. Shells out to `docker`. Outputs go to data/regression/<label>/<suit
 
 Examples
   # capture baselines on the current images
-  python3 utils/regression/run_cases.py profiler  --label baseline
-  python3 utils/regression/run_cases.py extractor --label baseline --image msigportal-extraction:py39
+  python3 server/tests/regression/run_cases.py profiler  --label baseline
+  python3 server/tests/regression/run_cases.py extractor --label baseline --image msigportal-extraction:py39
 
   # rerun on the new images, then compare
-  python3 utils/regression/run_cases.py profiler  --label candidate
-  python3 utils/regression/run_cases.py extractor --label candidate --image msigportal-extraction:py313
-  python3 utils/regression/compare.py data/regression/baseline data/regression/candidate
+  python3 server/tests/regression/run_cases.py profiler  --label candidate
+  python3 server/tests/regression/run_cases.py extractor --label candidate --image msigportal-extraction:py313
+  python3 server/tests/regression/compare.py data/regression/baseline data/regression/candidate
 
   # build the wide signature database TSV the extractor needs from a long-format psql export
-  python3 utils/regression/run_cases.py pivot-signatures sig_long.tsv data/regression/inputs/signature_SBS96.tsv
+  python3 server/tests/regression/run_cases.py pivot-signatures sig_long.tsv data/regression/inputs/signature_SBS96.tsv
 """
 import argparse
 import csv
@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent.parent
+REPO = HERE.parents[2]
 CASES_FILE = HERE / "cases.json"
 DATA_DIR = REPO / "data"
 REG_DIR = DATA_DIR / "regression"

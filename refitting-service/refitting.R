@@ -308,11 +308,13 @@ run_sbs_refitting <- function(maf_file,
                         Signature  = character(),
                         Activity   = double(),
                         Burden     = double())
+  skipped <- character()
 
   for (sid in tumor_ID) {
     ct <- clinical_sample$CANCER_TYPE[match(sid, clinical_sample$SAMPLE_ID)]
     if (is.na(ct)) {
       cat("WARNING: No CANCER_TYPE found for sample:", sid, ". Skipping this sample.\n")
+      skipped <- c(skipped, paste0(sid, " (CANCER_TYPE missing)"))
       next
     }
 
@@ -323,7 +325,11 @@ run_sbs_refitting <- function(maf_file,
     } else {
       idx <- which(annoFile$CANCER_TYPE == ct)
     }
-    if (!length(idx)) stop("No mapping in annotation file for sample ", sid, " (CANCER_TYPE=", ct, ").")
+    if (!length(idx)) {
+      cat("WARNING: No mapping in annotation file for sample", sid, "(CANCER_TYPE=", ct, "). Skipping this sample.\n")
+      skipped <- c(skipped, paste0(sid, " (CANCER_TYPE=", ct, ")"))
+      next
+    }
 
     CanType <- annoFile$cancerAnalyzed[idx[1]]
 
@@ -347,6 +353,14 @@ run_sbs_refitting <- function(maf_file,
         Burden    = round(unname(Burden[, 1]), 2)
       )
     )
+  }
+
+  if (length(skipped) == length(tumor_ID)) {
+    stop("No samples could be refitted because their CANCER_TYPE is missing or not in the cancer type dictionary: ",
+         paste(skipped, collapse = "; "))
+  }
+  if (length(skipped)) {
+    warning("Skipped ", length(skipped), " sample(s) with an unmapped CANCER_TYPE: ", paste(skipped, collapse = "; "))
   }
 
   if (isTRUE(save_csv)) {
@@ -669,6 +683,7 @@ run_dbs_refitting <- function(maf_file,
                         Signature  = character(),
                         Activity   = double(),
                         Burden     = double())
+  skipped <- character()
 
   for (sid in tumor_ID) {
     # Finding cancer type - matches working R Studio approach
@@ -682,6 +697,7 @@ run_dbs_refitting <- function(maf_file,
     if (!length(idx)) {
       cat("WARNING: No mapping found in annotation file for sample", sid, 
           "with CANCER_TYPE '", sample_cancer_type, "'. Skipping this sample.\n")
+      skipped <- c(skipped, paste0(sid, " (CANCER_TYPE=", paste(sample_cancer_type, collapse = ","), ")"))
       next
     }
     
@@ -708,6 +724,14 @@ run_dbs_refitting <- function(maf_file,
         Burden    = round(unname(Burden[, 1]), 2)
       )
     )
+  }
+
+  if (length(tumor_ID) && length(skipped) == length(tumor_ID)) {
+    stop("No samples could be refitted because their CANCER_TYPE is missing or not in the cancer type dictionary: ",
+         paste(skipped, collapse = "; "))
+  }
+  if (length(skipped)) {
+    warning("Skipped ", length(skipped), " sample(s) with an unmapped CANCER_TYPE: ", paste(skipped, collapse = "; "))
   }
 
   if (isTRUE(save_csv)) {

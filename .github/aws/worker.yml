@@ -96,6 +96,8 @@ containerDefinitions:
         value: "${BACKEND_CONTAINER_PORT}"
       - name: APP_TIER
         value: "${TIER}"
+      - name: PGSSLMODE
+        value: "verify-full"
       - name: WORKER_TYPE
         value: "fargate"
       - name: LOG_LEVEL

@@ -16,6 +16,14 @@ RUN dnf -y update \
     libcurl-devel \
     && dnf clean all
 
+# RDS CA bundle so node-postgres can verify the database certificate (TLS is enabled by PGSSLMODE)
+RUN mkdir -p /opt/certs && \
+    curl -fsSL --retry 3 \
+      https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem \
+      -o /opt/certs/rds.pem && \
+    test -s /opt/certs/rds.pem && chmod 0644 /opt/certs/rds.pem
+ENV NODE_EXTRA_CA_CERTS=/opt/certs/rds.pem
+
 RUN mkdir -p /deploy/server /deploy/logs
 
 # install system fonts
@@ -74,10 +82,13 @@ RUN mkdir -p /data/genomes ${GENOME_PATH} \
     && ln -sf /data/genomes ${GENOME_PATH}
 
 # Remove the flagged system Python 3.9 and its dependents (including dnf/yum) after all package installs.
+# pip is only needed at build time, so the flagged python3.13-pip is removed with it.
 # The bcftools rpm requires /usr/bin/python3 only for plot-vcfstats, so it is reinstalled without deps;
 # SigProfilerClusters needs the bcftools binary.
 RUN dnf download --destdir /tmp/rpms bcftools \
-    && dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=False remove python3 \
+    && dnf -y --setopt=protected_packages= --setopt=clean_requirements_on_remove=False remove \
+    python3 \
+    python3.13-pip \
     && rpm -i --nodeps /tmp/rpms/bcftools-*.rpm \
     && rm -rf /tmp/rpms \
     && bcftools --version

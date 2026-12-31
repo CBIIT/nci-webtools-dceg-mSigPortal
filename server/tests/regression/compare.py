@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare two regression runs produced by run_cases.py.
 
-  python3 utils/regression/compare.py data/regression/baseline data/regression/candidate [--json report.json]
+  python3 server/tests/regression/compare.py data/regression/baseline data/regression/candidate [--json report.json]
 
 Per-file verdicts
   identical   byte-identical

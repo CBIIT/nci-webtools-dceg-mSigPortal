@@ -25,11 +25,11 @@ Moving to 3.13 therefore also moves the SigProfiler packages onto numpy 2 and pa
   `nvidia/cuda:12.x-runtime-amzn2023` base, because Rocky Linux 9 AppStream ships Python 3.11, 3.12
   and 3.14 but not 3.13, while Amazon Linux 2023 ships `python3.13` packages.
 - Regression baselines are captured on the current images before the Dockerfiles change
-  (see `utils/regression/README.md`).
+  (see `server/tests/regression/README.md`).
 
 ## Which features exercise the Python packages
 
-Only two application features reach Python. See `utils/regression/README.md` for the full map.
+Only two application features reach Python. See `server/tests/regression/README.md` for the full map.
 
 - Visualization, user data upload: `mSigPortal_Profiler_Extraction.py` with SigProfilerMatrixGenerator
   (vcf, maf, csv, tsv), sigProfilerPlotting (catalog inputs), SigProfilerClusters plus
@@ -57,7 +57,7 @@ Only two application features reach Python. See `utils/regression/README.md` for
 - `extraction-service/services/python/mSigPortal_Profiler_Extraction.py` (an unused, stale 2023 copy
   of the backend script; gitignored) was removed from the local checkout. The private scripts repo
   copy step in `.github/workflows/deploy-extraction.yml` never copied it, so nothing changes in CI.
-- `utils/regression/`: regression harness used to compare the old and new images.
+- `server/tests/regression/`: regression harness used to compare the old and new images.
 
 ## Dockerfile changes
 
@@ -108,24 +108,24 @@ Dockerfiles.
 
 ## Running the regression suite
 
-Full details in `utils/regression/README.md`. Short form, from the repository root (any host Python
+Full details in `server/tests/regression/README.md`. Short form, from the repository root (any host Python
 3.9+, e.g. `python3.13`; the harness is stdlib only):
 
 ```bash
 # 1. baselines: build from dev's Dockerfiles (on python313, docker/*.dockerfile are already the 3.13 ones)
 git show dev:docker/backend.dockerfile | docker build -t msigportal-backend:py39 -f - .
 git show dev:docker/extraction-batch.dockerfile | docker build -t msigportal-extraction:py39 -f - .
-python3 utils/regression/run_cases.py profiler  --label baseline --all --image msigportal-backend:py39
-python3 utils/regression/run_cases.py extractor --label baseline --image msigportal-extraction:py39
+python3 server/tests/regression/run_cases.py profiler  --label baseline --all --image msigportal-backend:py39
+python3 server/tests/regression/run_cases.py extractor --label baseline --image msigportal-extraction:py39
 
 # 2. candidates on this branch
 docker build -t msigportal-backend:py313 -f docker/backend.dockerfile .
 docker build -t msigportal-extraction:py313 -f docker/extraction-batch.dockerfile .
-python3 utils/regression/run_cases.py profiler  --label candidate --all --image msigportal-backend:py313
-python3 utils/regression/run_cases.py extractor --label candidate --image msigportal-extraction:py313
+python3 server/tests/regression/run_cases.py profiler  --label candidate --all --image msigportal-backend:py313
+python3 server/tests/regression/run_cases.py extractor --label candidate --image msigportal-extraction:py313
 
 # 3. compare
-python3 utils/regression/compare.py data/regression/baseline data/regression/candidate --json data/regression/report.json
+python3 server/tests/regression/compare.py data/regression/baseline data/regression/candidate --json data/regression/report.json
 ```
 
 Expected: matrices and tables `identical` or `tolerated`; images `visual`; logs with deprecation counts
@@ -185,4 +185,4 @@ The trimmed image has no `xargs`/`findutils`; nothing in the service uses them.
    image build.
 2. `git push -u origin python313` in this repository.
 3. Build both images, run the regression suite, deploy to the dev tier, run the UI checks listed in
-   `utils/regression/README.md`.
+   `server/tests/regression/README.md`.
